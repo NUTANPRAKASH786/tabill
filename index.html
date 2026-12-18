@@ -172,9 +172,9 @@ textarea{resize:none}
 <div class="bar">
 <span class="title">Claim Forms – SECL TA/DA/Other</span>
 <span id="viewTag" class="hidden">👁 Saved bill (read-only)</span>
-<button class="tab active vm-hide" id="tabBill" title="Bill form">📄 Bill</button>
+<button class="tab active vm-hide" id="tabBill" title="The bill form">📝 New Bill</button>
 <button class="tab vm-hide" id="tabUsers" title="Add or edit users">👤 Users</button>
-<button class="tab vm-hide" id="tabBills" title="Saved bills on this device">🗂️ Bills</button>
+<button class="tab vm-hide" id="tabBills" title="Old bills you have saved">🗂️ Saved Bills</button>
 <select class="vm-hide" id="userSelect" title="Choose a user to fill the basic details automatically"><option value="">— Select user —</option></select>
 <button class="primary vm-hide" id="btnSave" title="Save to Google Sheet">💾 Save to Sheet</button>
 <button id="btnPrint" title="Print or save as PDF">🖨️ Print / PDF</button>
@@ -225,7 +225,7 @@ textarea{resize:none}
 </section>
 
 <section class="panel hidden" id="billsPanel">
-<div class="bhead"><h2 style="margin:0 0 6px">🗂️ Saved bills</h2><button id="bNew" class="primary">➕ New bill</button></div>
+<div class="bhead"><h2 style="margin:0 0 6px">🗂️ Saved Bills (old bills)</h2><button id="bNew" class="primary">➕ New bill</button></div>
 <p class="note">Every bill you save with "Save to Sheet" is also kept here. With Google Sheet sync on (Users tab), this list is the same on every device. "View" opens the bill in a new tab to read or print it, and your current form stays as it is. "Edit" loads it into the bill form; save it again to update the same Bill ID in the Google Sheet.</p>
 <div class="bfilters">
 <div><label for="bUser">User</label><select id="bUser"><option value="">All users</option></select></div>
@@ -608,6 +608,15 @@ rows.forEach(r => addRow(k, r));
 for (let n = rows.length; n < ROWDEF[k].min; n++) addRow(k);
 }
 recalc();
+updateBillTab();
+}
+/* Bill tab says "New Bill" for a fresh form and "Edit Bill" when a saved bill is open */
+function updateBillTab(){
+const t = document.getElementById("tabBill"); if (!t) return;
+const id = (document.querySelector('[data-k="billId"]') || {}).value;
+let saved = false; try{ saved = !!id && JSON.parse(localStorage.getItem("tabill_bills_v1") || "[]").some(b => b.billId === id); }catch(_){}
+t.textContent = saved ? "✏️ Edit Bill" : "📝 New Bill";
+t.title = saved ? "A saved bill is open in the form" : "The bill form";
 }
 
 /* draft autosave in this browser */
@@ -620,7 +629,7 @@ const data = collect(true);
 if (!data.fields.name || !data.fields.staffNo){ toast("Name and Staff No. are required.", "err"); return; }
 if (!data.totals.grandTotal){ toast("The bill has no amount. Enter at least one amount (journey, taxi, DA, hotel or other) before saving.", "err"); return; }
 if (!SCRIPT_URL){ toast("Google Sheet link is not set (SCRIPT_URL in index.html).", "err", 5000); return; }
-storeBill(collect());
+storeBill(collect()); updateBillTab();
 const btn = $("#btnSave"); btn.disabled = true; btn.textContent = "Saving…";
 const body = JSON.stringify(data);
 try{
@@ -817,6 +826,7 @@ const strip = d => JSON.stringify({ f: d.fields, s: d.skip, j: d.journey, t: d.t
 return strip(saved) !== strip(cur);
 }
 function updateUserBillsBar(){
+updateBillTab();
 const staff = $('[data-k="staffNo"]').value.trim(), name = $('[data-k="name"]').value.trim();
 const n = staff ? loadBills().filter(b => (b.fields || {}).staffNo === staff).length : 0;
 $("#userBillsText").textContent = n ? "📂 " + (name || staff) + " has " + n + " saved bill(s) on this device." : "";
