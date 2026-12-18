@@ -128,6 +128,12 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
 .bfilters input,.bfilters select{width:100%;box-sizing:border-box;padding:7px;border:1px solid #c5cbd6;border-radius:6px;font-size:14px}
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
+#syncBox{background:#f4f8ff;border:1px solid #c9d8f2;border-radius:8px;padding:8px 10px;margin:6px 0 10px}
+#syncBox .syncrow{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+#syncBox input{flex:1 1 140px;padding:7px;border:1px solid #c5cbd6;border-radius:6px;font-size:14px}
+#syncBox button{padding:6px 10px;border:1px solid #1e3a5f;border-radius:6px;background:#fff;color:#1e3a5f;cursor:pointer}
+#syncStatus{font-size:13px;margin-left:6px}
+#syncStatus.ok{color:#1b7a3a}#syncStatus.err{color:#b42318}
 #viewTag{background:#fff3cd;color:#5c4400;border-radius:6px;padding:5px 10px;font-weight:600}
 body.viewmode .vm-hide,body.viewmode .rowctl,body.viewmode .del,body.viewmode .skipbar,body.viewmode .hint,body.viewmode #userBillsBar{display:none!important}
 body.viewmode .page input,body.viewmode .page textarea{background:transparent!important}
@@ -180,8 +186,20 @@ textarea{resize:none}
 
 <section class="panel hidden" id="usersPanel">
 <h2>👤 Users</h2>
-<p class="note">Save an employee's basic details here once. Choose the employee from "Select user" at the top, and these details will fill the bill form automatically.
-This list is saved only in this browser/phone, not on any server. To use it on another device, use "Export" and "Import".</p>
+<div id="syncBox">
+<b>☁️ Google Sheet sync</b> <span id="syncStatus"></span>
+<div class="syncrow">
+<input id="syncKeyInp" type="password" autocomplete="off" placeholder="Sync key">
+<button id="syncKeySave">Save key</button>
+<button id="syncNowBtn">🔄 Sync now</button>
+<button id="syncKeyForget" class="hidden">Remove key</button>
+</div>
+<p class="note">With the sync key, users and saved bills are kept in the Google Sheet and show on every phone and browser. Without it they stay only on this device.</p>
+</div>
+<p class="note">Save an employee's basic details once. Choose the employee from "Select user" at the top, and these details will fill the bill form automatically.</p>
+<table id="uTable"><thead><tr><th>Name</th><th>Designation</th><th>Staff No.</th><th>HQ</th><th>Basic Pay</th><th></th></tr></thead><tbody></tbody></table>
+<p class="note" id="uEmpty">No users saved yet.</p>
+<h3 id="uFormTitle" style="margin:14px 0 4px">Add a user</h3>
 <input type="hidden" id="uId">
 <div class="grid">
 <label>Name *<input id="u_name" autocomplete="off"></label>
@@ -199,8 +217,6 @@ This list is saved only in this browser/phone, not on any server. To use it on a
 <button id="uFromForm" title="Copy the details already typed in the bill form">⬇️ Copy from bill form</button>
 <button id="uClear">🧹 Clear</button>
 </div>
-<table id="uTable"><thead><tr><th>Name</th><th>Designation</th><th>Staff No.</th><th>HQ</th><th>Basic Pay</th><th></th></tr></thead><tbody></tbody></table>
-<p class="note" id="uEmpty">No users saved yet.</p>
 <div class="acts">
 <button id="uExport">⬆️ Export (backup file)</button>
 <button id="uImportBtn">⬇️ Import</button>
@@ -210,7 +226,7 @@ This list is saved only in this browser/phone, not on any server. To use it on a
 
 <section class="panel hidden" id="billsPanel">
 <div class="bhead"><h2 style="margin:0 0 6px">🗂️ Saved bills</h2><button id="bNew" class="primary">➕ New bill</button></div>
-<p class="note">Every bill you save with "Save to Sheet" is also kept here, on this device. "View" opens the bill in a new tab to read or print it, and your current form stays as it is. "Edit" loads it into the bill form; save it again to update the same Bill ID in the Google Sheet.</p>
+<p class="note">Every bill you save with "Save to Sheet" is also kept here. With Google Sheet sync on (Users tab), this list is the same on every device. "View" opens the bill in a new tab to read or print it, and your current form stays as it is. "Edit" loads it into the bill form; save it again to update the same Bill ID in the Google Sheet.</p>
 <div class="bfilters">
 <div><label for="bUser">User</label><select id="bUser"><option value="">All users</option></select></div>
 <div><label for="bText">Search (place, purpose, from/to, bill no.)</label><input id="bText" type="search" placeholder="e.g. Bilaspur"></div>
@@ -618,7 +634,7 @@ try{
 await fetch(SCRIPT_URL, { method:"POST", mode:"no-cors", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body });
 toast("Sent. Please check the Google Sheet once.", "ok", 4500);
 }catch(e2){ toast("Not saved. Check the internet connection or the Script URL.", "err", 5000); }
-}finally{ btn.disabled = false; btn.textContent = "💾 Save to Sheet"; }
+}finally{ btn.disabled = false; btn.textContent = "💾 Save to Sheet"; syncSoon(); }
 }
 
 function newBill(){
@@ -650,14 +666,14 @@ const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-u="use"
 c.querySelector('[data-u="use"]').onclick = () => { applyUser(u.id); showTab("bill"); };
 c.querySelector('[data-u="edit"]').onclick = () => editUser(u);
 c.querySelector('[data-u="del"]').onclick = () => {
-if (!confirm("Delete user \"" + userLabel(u) + "\"?")) return;
-storeUsers(loadUsers().filter(x => x.id !== u.id)); renderUsers(); toast("User deleted.");
+if (!confirm("Delete user \"" + userLabel(u) + "\"?" + (syncKey() ? "\nIt will be removed on every device." : ""))) return;
+removeEverywhere("user", u.id, () => { storeUsers(loadUsers().filter(x => x.id !== u.id)); renderUsers(); toast("User deleted."); });
 };
 });
 $("#uTable").classList.toggle("hidden", !list.length);
 $("#uEmpty").classList.toggle("hidden", !!list.length);
 }
-function editUser(u){ $("#uId").value = u ? u.id : ""; UF.forEach(k => $("#u_" + k).value = (u && u[k]) || ""); $("#u_name").focus(); }
+function editUser(u){ $("#uFormTitle").textContent = u ? "Edit user: " + u.name : "Add a user"; $("#uId").value = u ? u.id : ""; UF.forEach(k => $("#u_" + k).value = (u && u[k]) || ""); $("#u_name").focus(); }
 function saveUser(){
 const u = { id: $("#uId").value || ("U" + Date.now().toString(36)) };
 UF.forEach(k => u[k] = $("#u_" + k).value.trim());
@@ -667,7 +683,7 @@ const dup = list.find(x => x.staffNo === u.staffNo && x.id !== u.id);
 if (dup){ toast("This Staff No. is already saved for \"" + dup.name + "\".", "err", 4500); return; }
 const i = list.findIndex(x => x.id === u.id);
 if (i >= 0) list[i] = u; else list.push(u);
-if (storeUsers(list)){ editUser(null); renderUsers(); toast(i >= 0 ? "User updated ✔" : "User saved ✔", "ok"); }
+if (storeUsers(list)){ editUser(null); renderUsers(); toast(i >= 0 ? "User updated ✔" : "User saved ✔", "ok"); syncSoon(); }
 }
 function applyUser(id){
 const u = loadUsers().find(x => x.id === id);
@@ -716,13 +732,13 @@ UF.forEach(k => u[k] = String(r[k] ?? "").slice(0, 200));
 const i = list.findIndex(x => x.staffNo === u.staffNo);
 if (i >= 0){ u.id = list[i].id; list[i] = u; updated++; } else { list.push(u); added++; }
 }
-if (storeUsers(list)){ renderUsers(); toast(added + " added, " + updated + " updated ✔", "ok"); }
+if (storeUsers(list)){ renderUsers(); toast(added + " added, " + updated + " updated ✔", "ok"); syncSoon(); }
 }catch(_){ toast("This file is not a valid users backup.", "err"); }
 };
 
 buildHotel();
 
-/* ===== Saved bills (this device only) ===== */
+/* ===== Saved bills (this device, plus the Google Sheet when sync is on) ===== */
 const BILLS_KEY = "tabill_bills_v1";
 function loadBills(){ try{ const b = JSON.parse(localStorage.getItem(BILLS_KEY) || "[]"); return Array.isArray(b) ? b : []; }catch(_){ return []; } }
 function storeBills(list){ try{ localStorage.setItem(BILLS_KEY, JSON.stringify(list)); return true; }catch(_){ toast("Bill could not be kept on this device (storage full or blocked). Export a backup and delete old bills.", "err", 6000); return false; } }
@@ -777,8 +793,8 @@ const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-b="view
 c.querySelector('[data-b="view"]').onclick = () => window.open(location.pathname + "?view=" + encodeURIComponent(b.billId), "_blank");
 c.querySelector('[data-b="edit"]').onclick = () => openBill(b.billId);
 c.querySelector('[data-b="del"]').onclick = () => {
-if (!confirm("Delete this saved bill from this device?\n(" + (f.name || "") + ", " + (f.placeOfVisit || "") + ", " + dmy(d.first) + ")\nIt stays in the Google Sheet.")) return;
-storeBills(loadBills().filter(x => x.billId !== b.billId)); renderBills(); updateUserBillsBar(); toast("Saved bill deleted from this device.");
+if (!confirm("Delete this saved bill?\n(" + (f.name || "") + ", " + (f.placeOfVisit || "") + ", " + dmy(d.first) + ")\n" + (syncKey() ? "It will be removed from the saved-bills list on every device. Its row in your main bill sheet stays." : "It is removed from this device only. Its row in the Google Sheet stays."))) return;
+removeEverywhere("bill", b.billId, () => { storeBills(loadBills().filter(x => x.billId !== b.billId)); renderBills(); updateUserBillsBar(); toast("Saved bill deleted."); });
 };
 });
 $("#bSummary").textContent = list.length ? list.length + " bill(s), total Rs. " + fmt(sum) : "";
@@ -824,13 +840,95 @@ if (!Array.isArray(inc)) throw 0;
 const list = loadBills(); let added = 0, updated = 0;
 inc.forEach(b => {
 if (!b || typeof b.billId !== "string" || !b.fields || typeof b.fields !== "object") return;
+delete b._synced;
 const i = list.findIndex(x => x.billId === b.billId);
 if (i >= 0){ list[i] = b; updated++; } else { list.push(b); added++; }
 });
-if (storeBills(list)){ renderBills(); updateUserBillsBar(); toast(added + " added, " + updated + " updated ✔", "ok"); }
+if (storeBills(list)){ renderBills(); updateUserBillsBar(); toast(added + " added, " + updated + " updated ✔", "ok"); syncSoon(); }
 }catch(_){ toast("This file is not a valid bills backup.", "err"); }
 };
+
+/* ===== Google Sheet sync for users and saved bills (needs the sync key) ===== */
+const SYNC_KEY_LS = "tabill_sync_key_v1", SYNC_AT_LS = "tabill_sync_at_v1";
+function syncKey(){ try{ return localStorage.getItem(SYNC_KEY_LS) || ""; }catch(_){ return ""; } }
+async function syncCall(action, extra){
+const res = await fetch(SCRIPT_URL, { method:"POST", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body: JSON.stringify({ action, key: syncKey(), ...(extra || {}) }) });
+let j; try{ j = await res.json(); }catch(_){ throw new Error("The Google Sheet script is not updated for sync yet (see apps-script/Sync.gs)."); }
+if (!j || !j.ok) throw new Error((j && j.error) || "Sync failed.");
+return j;
+}
+function setSyncStatus(msg, kind){ const el = $("#syncStatus"); el.textContent = msg; el.className = kind || ""; }
+function showSyncInfo(){
+const k = !!syncKey();
+$("#syncKeyInp").classList.toggle("hidden", k); $("#syncKeySave").classList.toggle("hidden", k);
+$("#syncKeyForget").classList.toggle("hidden", !k); $("#syncNowBtn").classList.toggle("hidden", !k);
+let at = ""; try{ at = localStorage.getItem(SYNC_AT_LS) || ""; }catch(_){}
+if (!k) setSyncStatus("Off (this device only)");
+else setSyncStatus(at ? "On · last synced " + new Date(at).toLocaleString("en-IN", { dateStyle:"short", timeStyle:"short" }) : "On", "ok");
+}
+function mergeSynced(local, remote, idf){
+const out = new Map();
+remote.forEach(r => { if (r && r[idf]) out.set(r[idf], { ...r, _synced: true }); });
+const push = [];
+local.forEach(l => { if (l && l[idf] && !l._synced){ out.set(l[idf], l); push.push(l); } });
+return { list: [...out.values()], push };
+}
+let syncing = null, syncTimer = null;
+function syncSoon(){ if (!syncKey() || VIEW_ID) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
+async function syncNow(manual){
+if (!syncKey()) return;
+if (syncing) return syncing;
+syncing = (async () => {
+setSyncStatus("Syncing…");
+try{
+const j = await syncCall("getAll");
+const u = mergeSynced(loadUsers(), j.users || [], "id");
+const b = mergeSynced(loadBills(), j.bills || [], "billId");
+if (u.push.length) await syncCall("putUsers", { users: u.push });
+if (b.push.length) await syncCall("putBills", { bills: b.push });
+u.list.forEach(x => x._synced = true); b.list.forEach(x => x._synced = true);
+storeUsers(u.list); storeBills(b.list);
+try{ localStorage.setItem(SYNC_AT_LS, new Date().toISOString()); }catch(_){}
+renderUsers(); updateUserBillsBar(); if (!$("#billsPanel").classList.contains("hidden")) renderBills();
+showSyncInfo();
+if (manual) toast("Synced ✔ " + u.list.length + " user(s), " + b.list.length + " bill(s)", "ok");
+}catch(err){
+setSyncStatus("Not synced: " + err.message, "err");
+if (manual) toast("Not synced: " + err.message, "err", 6000);
+}finally{ syncing = null; }
+})();
+return syncing;
+}
+async function removeEverywhere(kind, id, done){
+const item = kind === "user" ? loadUsers().find(x => x.id === id) : loadBills().find(x => x.billId === id);
+if (syncKey() && item && item._synced){
+try{ await syncCall(kind === "user" ? "delUser" : "delBill", kind === "user" ? { id } : { billId: id }); }
+catch(err){ toast("Not deleted: " + err.message + " Check the internet and try again.", "err", 6000); return; }
+}
+done();
+}
+$("#syncKeySave").onclick = async () => {
+const k = $("#syncKeyInp").value.trim();
+if (!k){ toast("Type the sync key first.", "err"); return; }
+try{ localStorage.setItem(SYNC_KEY_LS, k); }catch(_){ toast("This browser does not allow saving the key.", "err"); return; }
+setSyncStatus("Checking key…");
+try{
+let v = null;
+try{ v = await (await fetch(SCRIPT_URL + "?action=version")).json(); }catch(_){}
+if (!v || v.sync !== 1) throw new Error("Update the Google Apps Script first (add Sync.gs and deploy a new version).");
+await syncCall("ping");
+}
+catch(err){ try{ localStorage.removeItem(SYNC_KEY_LS); }catch(_){} setSyncStatus("Not set: " + err.message, "err"); toast("Key not saved: " + err.message, "err", 6000); return; }
+$("#syncKeyInp").value = ""; showSyncInfo(); syncNow(true);
+};
+$("#syncNowBtn").onclick = () => syncNow(true);
+$("#syncKeyForget").onclick = () => {
+if (!confirm("Remove the sync key from this device?\nUsers and bills stay on this device and in the Google Sheet; this device just stops syncing.")) return;
+try{ localStorage.removeItem(SYNC_KEY_LS); localStorage.removeItem(SYNC_AT_LS); }catch(_){}
+showSyncInfo();
+};
 if (VIEW_ID) startViewMode(); else { restore(loadDraft()); renderUsers(); updateUserBillsBar(); }
+if (!VIEW_ID){ showSyncInfo(); syncSoon(); }
 $('[data-k="staffNo"]').addEventListener("change", updateUserBillsBar);
 document.addEventListener("change", e => {
 if (e.target.matches("[data-skip]")){ applySkip(); recalc(); saveDraft(); }
