@@ -153,6 +153,8 @@ background:#fff;color:#101828;font:14px system-ui,-apple-system,"Segoe UI",Robot
 .bfilters .dwrap > input{height:38px}
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
+#bReport{margin:0 0 10px;font-size:13px} #bReport summary{cursor:pointer;color:var(--navy);font-weight:600;margin-bottom:6px}
+#bMonth{width:auto;min-width:300px} #bMonth td.r{text-align:right}
 #draftBar{position:sticky;bottom:0;z-index:15;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;
 background:#1e3a5f;color:#fff;padding:8px 12px;font:14px system-ui,sans-serif;box-shadow:0 -2px 6px rgba(0,0,0,.2)}
 #draftBar button{font:inherit;font-weight:700;border:0;background:#FFB800;color:#1e3a5f;padding:7px 16px;border-radius:6px;cursor:pointer}
@@ -264,10 +266,12 @@ textarea{resize:none}
 <div class="bclear"><button id="bReset">✕ Clear filters</button></div>
 </div>
 <p id="bSummary"></p>
+<details id="bReport" class="hidden"><summary>📊 Month-wise total</summary><div style="overflow-x:auto"><table id="bMonth"><thead><tr><th>Month</th><th>Bills</th><th>Total (Rs.)</th></tr></thead><tbody></tbody></table></div></details>
 <div style="overflow-x:auto"><table id="bTable"><thead><tr><th>Journey date</th><th>Name</th><th>Place of visit</th><th>Purpose</th><th>Bill No.</th><th>Total (Rs.)</th><th>Saved on</th><th></th></tr></thead><tbody></tbody></table>
 </div>
 <p class="note hidden" id="bEmpty">No saved bills match.</p>
 <div class="acts">
+<button id="bExcel" title="Download the bills shown above as a file that opens in Excel">📥 Download Excel</button>
 <button id="bExport">⬆️ Export bills (backup file)</button>
 <button id="bImportBtn">⬇️ Import bills</button>
 <input type="file" id="bImport" accept="application/json,.json" class="hidden">
@@ -934,17 +938,45 @@ const c1 = tr.insertCell(); c1.className = "r"; c1.textContent = fmt(tot);
 const sc = tr.insertCell();
 if (b.status === "draft"){ const tg = document.createElement("span"); tg.className = "dtag"; tg.textContent = "Draft"; sc.appendChild(tg); }
 sc.appendChild(document.createTextNode(b.savedAt ? new Date(b.savedAt).toLocaleDateString("en-IN") : ""));
-const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-b="view">👁 View</button><button data-b="edit">✏️ Edit</button><button class="danger" data-b="del">Delete</button></div>';
+const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-b="view">👁 View</button><button data-b="edit">✏️ Edit</button><button data-b="copy" title="Start a new bill from this one">📋 Copy</button><button class="danger" data-b="del">Delete</button></div>';
 c.querySelector('[data-b="view"]').onclick = () => window.open(location.pathname + "?view=" + encodeURIComponent(b.billId), "_blank");
 c.querySelector('[data-b="edit"]').onclick = () => openBill(b.billId);
+c.querySelector('[data-b="copy"]').onclick = () => copyBill(b.billId);
 c.querySelector('[data-b="del"]').onclick = () => {
 if (!confirm("Delete this saved bill?\n(" + (f.name || "") + ", " + (f.placeOfVisit || "") + ", " + dmy(d.first) + ")\n" + (syncKey() ? "It will be removed from the saved-bills list on every device. Its row in your main bill sheet stays." : "It is removed from this device only. Its row in the Google Sheet stays."))) return;
 removeEverywhere("bill", b.billId, () => { storeBills(loadBills().filter(x => x.billId !== b.billId)); renderBills(); updateUserBillsBar(); toast("Saved bill deleted."); });
 };
 });
 $("#bSummary").textContent = list.length ? list.length + " bill(s), total Rs. " + fmt(sum) : "";
+// month-wise totals of the bills shown (by journey date)
+const months = new Map();
+list.forEach(b => { const k = (billDates(b).first || "").slice(0, 7) || "—"; const m = months.get(k) || { n:0, t:0 }; m.n++; m.t += (b.totals && b.totals.grandTotal) || 0; months.set(k, m); });
+const mb = $("#bMonth tbody"); mb.innerHTML = "";
+[...months].sort((a, b) => b[0].localeCompare(a[0])).forEach(([k, m]) => {
+const r = mb.insertRow();
+r.insertCell().textContent = /^\d{4}-\d{2}$/.test(k) ? new Date(k + "-01T00:00").toLocaleDateString("en-IN", { month:"long", year:"numeric" }) : "No date";
+const c2 = r.insertCell(); c2.textContent = m.n; c2.className = "r";
+const c3 = r.insertCell(); c3.textContent = fmt(m.t); c3.className = "r";
+});
+$("#bReport").classList.toggle("hidden", !list.length);
+$("#bExcel").disabled = !list.length;
 $("#bTable").classList.toggle("hidden", !list.length);
 $("#bEmpty").classList.toggle("hidden", !!list.length);
+}
+/* New bill from an old one: same people, places and amounts; new Bill ID; dates and office entries cleared */
+function copyBill(id){
+const b = loadBills().find(x => x.billId === id);
+if (!b) return;
+if (formHasUnsavedWork() && !confirm("The bill form has entries that are not saved.\nReplace them with a copy of this bill?")) return;
+const f = { ...(b.fields || {}) };
+["billId","billNo","advDate","advAmt","advFrom","othersDed","mrNo","mrDate","empDate","coDate",
+ "acNo","acDate","acAdmitted","acFolio","acCode","acNote","acDeduction","acNet"].forEach(k => delete f[k]);
+const noDates = r => { const c = { ...r }; ["depDate","arrDate","date","ticket"].forEach(k => { if (k in c) c[k] = ""; }); return c; };
+restore({ fields: f, skip: b.skip || [], journey: (b.journey || []).map(noDates), taxi: (b.taxi || []).map(noDates),
+da: (b.da || []).map(r => { const c = noDates(r); c.days = ""; c.hours = ""; return c; }),
+hotels: (b.hotels || []).map(r => ({ invoice: "", amount: r.amount })) });
+saveDraft(); updateUserBillsBar(); showTab("bill");
+toast("Copied as a new bill. Fill the dates, check the amounts, then save.", "ok", 5000);
 }
 function openBill(id){
 const b = loadBills().find(x => x.billId === id);
@@ -971,6 +1003,21 @@ $("#userBillsBar").classList.toggle("hidden", !n || $("#billView").classList.con
 $("#userBillsBtn").onclick = () => { $("#bUser").value = ""; renderBillUsers(); $("#bUser").value = $('[data-k="staffNo"]').value.trim(); showTab("bills"); };
 ["bUser","bText","bFrom","bTo"].forEach(id => $("#" + id).addEventListener("input", renderBills));
 $("#bReset").onclick = () => { ["bUser","bText","bFrom","bTo"].forEach(id => $("#" + id).value = ""); renderBills(); };
+$("#bExcel").onclick = () => {
+const list = filteredBills(); if (!list.length) return;
+const head = ["Journey from","Journey to","Name","Staff No.","Designation","Place of Visit","Purpose","Bill No.","Journey","Taxi","DA","Hotel","Hotel invoices","Other","Grand Total","Deductions","Net","Status","Saved on","Bill ID"];
+const cell = v => { v = v == null ? "" : String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+const rows = list.map(b => { const f = b.fields || {}, t = b.totals || {}, d = billDates(b);
+return [dmy(d.first), dmy(d.last), f.name, f.staffNo, f.designation, f.placeOfVisit, f.purpose, f.billNo,
+t.journeyTotal || 0, t.taxiTotal || 0, t.daTotal || 0, t.hotel || 0,
+(b.hotels || []).map(h => (h.invoice || "-") + ": " + h.amount).join("; "),
+t.other || 0, t.grandTotal || 0, t.deductions || 0, t.net || 0,
+b.status === "draft" ? "Draft" : "Saved", b.savedAt ? new Date(b.savedAt).toLocaleDateString("en-IN") : "", b.billId]; });
+const csv = "\ufeff" + [head, ...rows].map(r => r.map(cell).join(",")).join("\r\n");
+const a = document.createElement("a");
+a.href = URL.createObjectURL(new Blob([csv], { type:"text/csv;charset=utf-8" }));
+a.download = "claim-bills-" + new Date().toISOString().slice(0, 10) + ".csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
 $("#bExport").onclick = () => {
 const a = document.createElement("a");
 a.href = URL.createObjectURL(new Blob([JSON.stringify(loadBills(), null, 2)], { type:"application/json" }));
