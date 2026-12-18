@@ -12,36 +12,91 @@
  * 6. Deploy > Manage deployments > Edit > Version: New version > Deploy (same link).
  *
  * Two sheet tabs are created automatically: "Users" and "BillsJSON".
- * Reading or changing them needs the SYNC_KEY, so the public page link alone
- * cannot read anyone's details.
+ * Reading or changing them needs Google sign-in (or the SYNC_KEY, which acts as the admin),
+ * so the public page link alone cannot read anyone's details.
+ * Sign-in setup: put the OAuth client ID in GOOGLE_CLIENT_ID below, then Run > authorizeSignIn once.
  */
 
 var SYNC_USERS_SHEET = "Users";
 var SYNC_BILLS_SHEET = "BillsJSON";
 
+/* ---- Google Sign-in ----
+ * The page sends the Google ID token of the signed-in person. It is checked with Google,
+ * and every user/bill is stored with its owner's email. Each person sees only their own;
+ * the admin sees everything. The sync key (if set) still works and acts as the admin. */
+var ADMIN_EMAIL = "nutan.prakash786@gmail.com";
+var GOOGLE_CLIENT_ID = "";   // the "Web application" OAuth client ID used by the page
+
+function authUser_(d) {
+  if (d && d.idToken && GOOGLE_CLIENT_ID) {
+    var cache = CacheService.getScriptCache();
+    var ck = "t_" + Utilities.base64EncodeWebSafe(
+      Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(d.idToken))).slice(0, 43);
+    var hit = cache.get(ck);
+    if (hit) return JSON.parse(hit);
+    var r = UrlFetchApp.fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(d.idToken),
+                              { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return null;
+    var t = JSON.parse(r.getContentText());
+    var issOk = t.iss === "accounts.google.com" || t.iss === "https://accounts.google.com";
+    if (!issOk || t.aud !== GOOGLE_CLIENT_ID || String(t.email_verified) !== "true" || !t.email) return null;
+    if (Number(t.exp) * 1000 < Date.now()) return null;
+    var u = { email: String(t.email).toLowerCase(), name: t.name || "" };
+    u.admin = u.email === ADMIN_EMAIL;
+    var left = Math.max(1, Math.min(600, Math.floor(Number(t.exp) - Date.now() / 1000)));
+    cache.put(ck, JSON.stringify(u), left);
+    return u;
+  }
+  var key = PropertiesService.getScriptProperties().getProperty("SYNC_KEY");
+  if (key && d && String(d.key || "") === key) return { email: ADMIN_EMAIL, admin: true, viaKey: true };
+  return null;
+}
+
+function stripAuth_(d) {
+  var c = {};
+  Object.keys(d || {}).forEach(function (k) { if (k !== "idToken" && k !== "key") c[k] = d[k]; });
+  return c;
+}
+
 function doPost(e) {
   var d = {};
   try { d = JSON.parse((e && e.postData && e.postData.contents) || "{}"); } catch (_) {}
   if (d && d.action) return syncJson_(syncAction_(d));
-  var res = doPostBill_(e);                 // your existing bill-saving code
-  try { if (d && d.billId) syncPut_(SYNC_BILLS_SHEET, [d], "billId"); } catch (_) {}
+  // a bill from "Save to Sheet": only a signed-in person (or the sync key) may save
+  var u = authUser_(d);
+  if (!u && GOOGLE_CLIENT_ID) return syncJson_({ ok: false, auth: false, error: "Please sign in with Google again." });
+  var bill = stripAuth_(d);
+  var old = syncFind_(SYNC_BILLS_SHEET, bill.billId);
+  if (old && u && !u.admin && old.owner && old.owner !== u.email)
+    return syncJson_({ ok: false, error: "This bill belongs to someone else." });
+  bill.owner = (old && old.owner) || (u ? u.email : "");
+  delete bill.status;                        // saving to the Sheet makes it final, not a draft
+  var res = doPostBill_({ postData: { contents: JSON.stringify(bill) } });   // your existing bill-saving code
+  try { if (bill.billId) syncPut_(SYNC_BILLS_SHEET, [bill], "billId"); } catch (_) {}
   return res;
 }
 
 function syncAction_(d) {
-  var key = PropertiesService.getScriptProperties().getProperty("SYNC_KEY");
-  if (!key) return { ok: false, error: "SYNC_KEY is not set in Script properties." };
-  if (String(d.key || "") !== key) return { ok: false, error: "Wrong sync key." };
+  var u = authUser_(d);
+  if (!u) {
+    if (!GOOGLE_CLIENT_ID && !PropertiesService.getScriptProperties().getProperty("SYNC_KEY"))
+      return { ok: false, error: "Sign-in is not set up yet." };
+    return { ok: false, auth: false, error: d && d.idToken ? "Please sign in with Google again." : "Wrong sync key." };
+  }
+  var mine = function (x) { return u.admin || (x && x.owner === u.email); };
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     switch (d.action) {
-      case "ping":     return { ok: true };
-      case "getAll":   return { ok: true, users: syncAll_(SYNC_USERS_SHEET), bills: syncAll_(SYNC_BILLS_SHEET) };
-      case "putUsers": syncPut_(SYNC_USERS_SHEET, d.users || [], "id"); return { ok: true };
-      case "delUser":  syncDel_(SYNC_USERS_SHEET, d.id); return { ok: true };
-      case "putBills": syncPut_(SYNC_BILLS_SHEET, d.bills || [], "billId"); return { ok: true };
-      case "delBill":  syncDel_(SYNC_BILLS_SHEET, d.billId); return { ok: true };
+      case "ping":     return { ok: true, me: { email: u.email, admin: !!u.admin } };
+      case "getAll":   return { ok: true, me: { email: u.email, admin: !!u.admin },
+                                users: syncAll_(SYNC_USERS_SHEET).filter(mine), bills: syncAll_(SYNC_BILLS_SHEET).filter(mine) };
+      case "putUsers": syncPutOwned_(SYNC_USERS_SHEET, d.users || [], "id", u); return { ok: true };
+      case "delUser":  if (!mine(syncFind_(SYNC_USERS_SHEET, d.id))) return { ok: false, error: "Not yours." };
+                       syncDel_(SYNC_USERS_SHEET, d.id); return { ok: true };
+      case "putBills": syncPutOwned_(SYNC_BILLS_SHEET, d.bills || [], "billId", u); return { ok: true };
+      case "delBill":  if (!mine(syncFind_(SYNC_BILLS_SHEET, d.billId))) return { ok: false, error: "Not yours." };
+                       syncDel_(SYNC_BILLS_SHEET, d.billId); return { ok: true };
       default:         return { ok: false, error: "Unknown action." };
     }
   } catch (err) {
@@ -92,6 +147,41 @@ function syncPut_(name, items, idField) {
     if (i >= 0) sh.getRange(i + 2, 1, 1, 5).setValues([row]);
     else { sh.appendRow(row); keys.push(String(it[idField])); }
   });
+}
+
+// saves items, each stamped with its owner; nobody but the admin can change someone else's item
+function syncPutOwned_(name, items, idField, u) {
+  var all = syncAll_(name), byId = {};
+  all.forEach(function (x) { if (x && x[idField]) byId[x[idField]] = x; });
+  var ok = [];
+  items.forEach(function (it) {
+    if (!it || !it[idField]) return;
+    var old = byId[it[idField]];
+    if (old && old.owner && old.owner !== u.email && !u.admin) return;
+    var c = stripAuth_(it);
+    c.owner = (old && old.owner) || (u.admin && it.owner) || u.email;
+    ok.push(c);
+  });
+  syncPut_(name, ok, idField);
+}
+
+function syncFind_(name, id) {
+  if (!id) return null;
+  var sh = syncSheet_(name), n = sh.getLastRow();
+  if (n < 2) return null;
+  var rows = sh.getRange(2, 1, n - 1, 5).getValues();
+  for (var i = 0; i < rows.length; i++) if (String(rows[i][0]) === String(id)) {
+    try { return JSON.parse(rows[i][4]); } catch (_) { return {}; }
+  }
+  return null;
+}
+
+/** Run once from the editor after adding sign-in, so Google asks for the new permission
+ *  (checking sign-in tokens needs "connect to an external service"). */
+function authorizeSignIn() {
+  UrlFetchApp.fetch("https://oauth2.googleapis.com/tokeninfo?id_token=x", { muteHttpExceptions: true });
+  CacheService.getScriptCache().put("ok", "1", 10);
+  Logger.log("Sign-in permission is ready.");
 }
 
 function syncDel_(name, id) {

@@ -153,6 +153,15 @@ background:#fff;color:#101828;font:14px system-ui,-apple-system,"Segoe UI",Robot
 .bfilters .dwrap > input{height:38px}
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
+#loginGate{position:fixed;inset:0;z-index:50;background:rgba(15,30,50,.92);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#loginGate.hidden{display:none}
+#loginGate .gbox{background:#fff;border-radius:14px;max-width:380px;width:100%;padding:24px 22px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+#loginGate .glogo{font-size:40px}
+#loginGate h2{margin:6px 0 8px;color:var(--navy);font-size:19px}
+#loginGate p{color:#475467;font-size:14px;line-height:1.45;margin:0 0 16px}
+#loginGate #gBtn{display:flex;justify-content:center;min-height:44px}
+#loginGate .gsmall{font-size:12.5px;margin:12px 0 0;color:#b42318}
+#btnAccount{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #draftBar{position:sticky;bottom:0;z-index:15;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;
 background:#1e3a5f;color:#fff;padding:8px 12px;font:14px system-ui,sans-serif;box-shadow:0 -2px 6px rgba(0,0,0,.2)}
 #draftBar button{font:inherit;font-weight:700;border:0;background:#FFB800;color:#1e3a5f;padding:7px 16px;border-radius:6px;cursor:pointer}
@@ -210,8 +219,18 @@ textarea{resize:none}
 <button class="vm-hide" id="btnNew" title="Start a new bill (clears the form)">➕ New bill</button>
 <button id="btnEditView" class="hidden" title="Load this bill into the bill form to change it">✏️ Edit this bill</button>
 <button id="btnCloseView" class="hidden" title="Close this tab">✖ Close</button>
+<button id="btnAccount" class="hidden vm-hide" title="Signed in with Google — tap to sign out"></button>
 </div>
 <div id="toast"></div>
+<div id="loginGate" class="hidden noprint">
+<div class="gbox">
+<div class="glogo">🧾</div>
+<h2>Claim Forms – SECL TA/DA/Other</h2>
+<p>Sign in with your Google account to fill and save your claims. Your bills and details are kept in the Google Sheet and only you can see them.</p>
+<div id="gBtn"></div>
+<p class="gsmall" id="gMsg"></p>
+</div>
+</div>
 
 <section class="panel hidden" id="usersPanel">
 <h2>👤 Users</h2>
@@ -748,12 +767,17 @@ const probs = checkBill();
 if (probs.length && !confirm("Please check these before saving:\n\n• " + probs.join("\n• ") + "\n\nThe boxes are marked in red. Save anyway?")) return;
 storeBill(collect()); updateBillTab();
 const btn = $("#btnSave"); btn.disabled = true; btn.textContent = "Saving…";
-const body = JSON.stringify(data);
+const body = JSON.stringify({ ...data, ...(GOOGLE_CLIENT_ID ? { idToken: authToken() } : {}) });
+if (GOOGLE_CLIENT_ID && !authToken()){ btn.disabled = false; btn.textContent = "💾 Save to Sheet"; showLogin("Please sign in to save."); return; }
 try{
 const res = await fetch(SCRIPT_URL, { method:"POST", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body });
-const j = await res.json();
+let j = null; try{ j = await res.json(); }catch(_){ throw new Error("no reply"); }
 if (j.ok) toast(j.updated ? "Bill updated ✔ (" + j.billId + ")" : "Saved to Google Sheet ✔ (" + j.billId + ")", "ok");
-else throw new Error(j.error || "Unknown error");
+else {
+// the Sheet answered but refused: tell the person, do not send again
+if (j.auth === false && GOOGLE_CLIENT_ID){ try{ localStorage.removeItem(AUTH_LS); }catch(_){} showAccount(); showLogin("Please sign in again, then press Save to Sheet."); }
+toast("Not saved: " + (j.error || "unknown error"), "err", 6000);
+}
 }catch(err){
 // If CORS blocks reading the reply, the data still reaches the script — resend with no-cors
 try{
@@ -794,7 +818,7 @@ const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-u="use"
 c.querySelector('[data-u="use"]').onclick = () => { applyUser(u.id); showTab("bill"); };
 c.querySelector('[data-u="edit"]').onclick = () => editUser(u);
 c.querySelector('[data-u="del"]').onclick = () => {
-if (!confirm("Delete user \"" + userLabel(u) + "\"?" + (syncKey() ? "\nIt will be removed on every device." : ""))) return;
+if (!confirm("Delete user \"" + userLabel(u) + "\"?" + (canSync() ? "\nIt will be removed on every device." : ""))) return;
 removeEverywhere("user", u.id, () => { storeUsers(loadUsers().filter(x => x.id !== u.id)); renderUsers(); toast("User deleted."); });
 };
 });
@@ -938,7 +962,7 @@ const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-b="view
 c.querySelector('[data-b="view"]').onclick = () => window.open(location.pathname + "?view=" + encodeURIComponent(b.billId), "_blank");
 c.querySelector('[data-b="edit"]').onclick = () => openBill(b.billId);
 c.querySelector('[data-b="del"]').onclick = () => {
-if (!confirm("Delete this saved bill?\n(" + (f.name || "") + ", " + (f.placeOfVisit || "") + ", " + dmy(d.first) + ")\n" + (syncKey() ? "It will be removed from the saved-bills list on every device. Its row in your main bill sheet stays." : "It is removed from this device only. Its row in the Google Sheet stays."))) return;
+if (!confirm("Delete this saved bill?\n(" + (f.name || "") + ", " + (f.placeOfVisit || "") + ", " + dmy(d.first) + ")\n" + (canSync() ? "It will be removed from the saved-bills list on every device. Its row in your main bill sheet stays." : "It is removed from this device only. Its row in the Google Sheet stays."))) return;
 removeEverywhere("bill", b.billId, () => { storeBills(loadBills().filter(x => x.billId !== b.billId)); renderBills(); updateUserBillsBar(); toast("Saved bill deleted."); });
 };
 });
@@ -994,13 +1018,71 @@ if (storeBills(list)){ renderBills(); updateUserBillsBar(); toast(added + " adde
 }catch(_){ toast("This file is not a valid bills backup.", "err"); }
 };
 
-/* ===== Google Sheet sync for users and saved bills (needs the sync key) ===== */
+/* ===== Google Sign-in =====
+ * When GOOGLE_CLIENT_ID is set, the page asks people to sign in with Google first.
+ * The Google ID token goes with every Sheet call; the Sheet script checks it, and each
+ * person gets only their own users and bills (the admin gets everything). */
+const GOOGLE_CLIENT_ID = "";
+const AUTH_LS = "tabill_auth_v1", AUTH_WHO_LS = "tabill_auth_who_v1";
+function authInfo(){ try{ const a = JSON.parse(localStorage.getItem(AUTH_LS) || "null"); return a && a.exp * 1000 > Date.now() + 60000 ? a : null; }catch(_){ return null; } }
+function authToken(){ const a = authInfo(); return a ? a.token : ""; }
+function jwtPayload(t){ try{ const b = t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"); return JSON.parse(decodeURIComponent(escape(atob(b)))); }catch(_){ return null; } }
+function clearLocalData(){ ["tabill_users_v1", "tabill_bills_v1", "tabill_sync_at_v1", DRAFT_KEY].forEach(k => { try{ localStorage.removeItem(k); }catch(_){} }); }
+let gisLoading = null, me = null;
+function loadGis(){
+if (window.google && google.accounts && google.accounts.id) return Promise.resolve();
+if (gisLoading) return gisLoading;
+gisLoading = new Promise((ok, bad) => { const sc = document.createElement("script"); sc.src = "https://accounts.google.com/gsi/client"; sc.async = true; sc.onload = ok; sc.onerror = () => { gisLoading = null; bad(new Error("Could not load Google sign-in. Check the internet.")); }; document.head.appendChild(sc); });
+return gisLoading;
+}
+function onGoogleCredential(resp){
+const p = jwtPayload(resp && resp.credential);
+if (!p || !p.email){ $("#gMsg").textContent = "Sign-in failed. Please try again."; return; }
+const email = String(p.email).toLowerCase();
+let who = ""; try{ who = localStorage.getItem(AUTH_WHO_LS) || ""; }catch(_){}
+if (who && who !== email){ clearLocalData(); restore(null); renderUsers(); }   // another person on this device: start clean
+try{ localStorage.setItem(AUTH_LS, JSON.stringify({ token: resp.credential, email, name: p.name || "", exp: p.exp })); localStorage.setItem(AUTH_WHO_LS, email); }catch(_){}
+$("#loginGate").classList.add("hidden"); showAccount();
+toast("Signed in as " + email + " ✔", "ok");
+syncNow();
+}
+async function showLogin(msg){
+if (!GOOGLE_CLIENT_ID || VIEW_ID) return;
+$("#loginGate").classList.remove("hidden"); $("#gMsg").textContent = msg || "";
+try{
+await loadGis();
+google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: onGoogleCredential, auto_select: true, cancel_on_tap_outside: false });
+$("#gBtn").innerHTML = "";
+google.accounts.id.renderButton($("#gBtn"), { theme:"filled_blue", size:"large", shape:"pill", text:"signin_with", width: 280 });
+google.accounts.id.prompt();
+}catch(err){ $("#gMsg").textContent = err.message; }
+}
+function showAccount(){
+const a = authInfo(), b = $("#btnAccount");
+b.classList.toggle("hidden", !a);
+if (a) b.textContent = "👤 " + a.email.split("@")[0] + (me && me.admin ? " (admin)" : "");
+$("#syncBox").classList.toggle("hidden", !!GOOGLE_CLIENT_ID);
+$("#tabUsers").textContent = GOOGLE_CLIENT_ID && !(me && me.admin) ? "👤 My Details" : "👤 Users";
+}
+$("#btnAccount").onclick = () => {
+const a = authInfo(); if (!a) return;
+if (!confirm("Signed in as " + a.email + ".\nSign out? Your bills stay safe in the Google Sheet.")) return;
+try{ localStorage.removeItem(AUTH_LS); }catch(_){}
+if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
+me = null; showAccount(); showLogin();
+};
+
+/* ===== Google Sheet sync for users and saved bills (Google sign-in, or the older sync key) ===== */
 const SYNC_KEY_LS = "tabill_sync_key_v1", SYNC_AT_LS = "tabill_sync_at_v1";
 function syncKey(){ try{ return localStorage.getItem(SYNC_KEY_LS) || ""; }catch(_){ return ""; } }
+function canSync(){ return GOOGLE_CLIENT_ID ? !!authToken() : !!syncKey(); }
+function authFields(){ return GOOGLE_CLIENT_ID ? { idToken: authToken() } : { key: syncKey() }; }
 async function syncCall(action, extra){
-const res = await fetch(SCRIPT_URL, { method:"POST", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body: JSON.stringify({ action, key: syncKey(), ...(extra || {}) }) });
+const res = await fetch(SCRIPT_URL, { method:"POST", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body: JSON.stringify({ action, ...authFields(), ...(extra || {}) }) });
 let j; try{ j = await res.json(); }catch(_){ throw new Error("The Google Sheet script is not updated for sync yet (see apps-script/Sync.gs)."); }
+if (j && j.auth === false && GOOGLE_CLIENT_ID){ try{ localStorage.removeItem(AUTH_LS); }catch(_){} showAccount(); showLogin("Please sign in again."); }
 if (!j || !j.ok) throw new Error((j && j.error) || "Sync failed.");
+if (j.me){ me = j.me; showAccount(); }
 return j;
 }
 function setSyncStatus(msg, kind){ const el = $("#syncStatus"); el.textContent = msg; el.className = kind || ""; }
@@ -1020,9 +1102,9 @@ local.forEach(l => { if (l && l[idf] && !l._synced){ out.set(l[idf], l); push.pu
 return { list: [...out.values()], push };
 }
 let syncing = null, syncTimer = null;
-function syncSoon(){ if (!syncKey() || VIEW_ID) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
+function syncSoon(){ if (!canSync() || VIEW_ID) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
 async function syncNow(manual){
-if (!syncKey()) return;
+if (!canSync()) return;
 if (syncing) return syncing;
 syncing = (async () => {
 setSyncStatus("Syncing…");
@@ -1037,6 +1119,12 @@ storeUsers(u.list); storeBills(b.list);
 try{ localStorage.setItem(SYNC_AT_LS, new Date().toISOString()); }catch(_){}
 renderUsers(); updateUserBillsBar(); if (!$("#billsPanel").classList.contains("hidden")) renderBills();
 showSyncInfo();
+// an employee fills their own bills: use their saved details, or ask for them once
+if (GOOGLE_CLIENT_ID && me && !me.admin){
+const us = loadUsers();
+if (us.length === 1 && !$('[data-k="name"]').value.trim()) fillFromUser(us[0]);
+else if (!us.length && !manual) toast("Welcome! Add your details once in 👤 My Details, and they will fill every bill.", "ok", 6000);
+}
 if (manual) toast("Synced ✔ " + u.list.length + " user(s), " + b.list.length + " bill(s)", "ok");
 }catch(err){
 setSyncStatus("Not synced: " + err.message, "err");
@@ -1047,7 +1135,7 @@ return syncing;
 }
 async function removeEverywhere(kind, id, done){
 const item = kind === "user" ? loadUsers().find(x => x.id === id) : loadBills().find(x => x.billId === id);
-if (syncKey() && item && item._synced){
+if (canSync() && item && item._synced){
 try{ await syncCall(kind === "user" ? "delUser" : "delBill", kind === "user" ? { id } : { billId: id }); }
 catch(err){ toast("Not deleted: " + err.message + " Check the internet and try again.", "err", 6000); return; }
 }
@@ -1074,7 +1162,7 @@ try{ localStorage.removeItem(SYNC_KEY_LS); localStorage.removeItem(SYNC_AT_LS); 
 showSyncInfo();
 };
 if (VIEW_ID) startViewMode(); else { restore(loadDraft()); renderUsers(); updateUserBillsBar(); }
-if (!VIEW_ID){ showSyncInfo(); syncSoon(); }
+if (!VIEW_ID){ showSyncInfo(); showAccount(); if (GOOGLE_CLIENT_ID && !authToken()) showLogin(); else syncSoon(); }
 $('[data-k="staffNo"]').addEventListener("change", updateUserBillsBar);
 document.addEventListener("change", e => {
 if (e.target.matches("[data-skip]")){ applySkip(); recalc(); saveDraft(); }
