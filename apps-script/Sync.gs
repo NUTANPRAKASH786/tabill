@@ -2,16 +2,14 @@
  * Sync.gs — keeps Users and Saved bills of the "Claim Forms – SECL TA/DA/Other"
  * page in Google Sheets, so they show on every phone and browser.
  *
- * SETUP (once):
- * 1. In your existing script, rename   function doPost(e)   to   function doPostBill_(e)
- *    (only the name; nothing else changes — your bill saving keeps working).
- * 2. Add this file: Files (+) > Script > name it "Sync" > paste this whole file > Save.
- * 3. Project Settings (gear) > Script properties > Add property:
- *      SYNC_KEY  = a secret word of your choice (you type the same word on the page once).
- *    If this script is NOT opened from inside the Google Sheet (Extensions > Apps Script),
- *    also add:  SYNC_SHEET_ID = the long ID from the Sheet's link.
- * 4. Deploy > Manage deployments > pencil (Edit) > Version: New version > Deploy.
- *    The web app link stays the same.
+ * SETUP (once), in the "TA Bill Backend" Apps Script project:
+ * 1. In Code.gs rename   function doPost(e)   to   function doPostBill_(e)
+ * 2. In Code.gs doGet, add  sync: 1  to the returned object, e.g.
+ *      return json_({ ok: true, sync: 1, message: "..." });
+ * 3. Add this file (Files + > Script > "Sync"), paste, Save.
+ * 4. Run > importOldBills  (once) to copy bills already in the "TA Bills" sheet.
+ * 5. Project Settings > Script properties > add  SYNC_KEY = a secret word of your choice.
+ * 6. Deploy > Manage deployments > Edit > Version: New version > Deploy (same link).
  *
  * Two sheet tabs are created automatically: "Users" and "BillsJSON".
  * Reading or changing them needs the SYNC_KEY, so the public page link alone
@@ -28,12 +26,6 @@ function doPost(e) {
   var res = doPostBill_(e);                 // your existing bill-saving code
   try { if (d && d.billId) syncPut_(SYNC_BILLS_SHEET, [d], "billId"); } catch (_) {}
   return res;
-}
-
-// Lets the page check that this sync code is installed before it sends anything.
-// If your script already has a function doGet, merge the two (or ask for help).
-function doGet(e) {
-  return syncJson_({ ok: true, sync: 1 });
 }
 
 function syncAction_(d) {
@@ -60,7 +52,8 @@ function syncAction_(d) {
 }
 
 function syncBook_() {
-  var id = PropertiesService.getScriptProperties().getProperty("SYNC_SHEET_ID");
+  var id = PropertiesService.getScriptProperties().getProperty("SYNC_SHEET_ID") ||
+           (typeof SHEET_ID !== "undefined" ? SHEET_ID : "");
   var ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
   if (!ss) throw new Error("Sheet not found. Add SYNC_SHEET_ID in Script properties.");
   return ss;
@@ -107,6 +100,22 @@ function syncDel_(name, id) {
   if (n < 2) return;
   var keys = sh.getRange(2, 1, n - 1, 1).getValues();
   for (var i = keys.length - 1; i >= 0; i--) if (String(keys[i][0]) === String(id)) sh.deleteRow(i + 2);
+}
+
+/** Run once from the editor: copies bills already saved in the "TA Bills" sheet
+ *  (its last column, "Full Data (JSON)") into BillsJSON, so they show in the Bills tab. */
+function importOldBills() {
+  var name = typeof SHEET_NAME !== "undefined" ? SHEET_NAME : "TA Bills";
+  var sh = syncBook_().getSheetByName(name);
+  if (!sh || sh.getLastRow() < 2) { Logger.log("No old bills found."); return; }
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  var col = head.indexOf("Full Data (JSON)") + 1;
+  if (!col) { Logger.log("Column 'Full Data (JSON)' not found."); return; }
+  var bills = sh.getRange(2, col, sh.getLastRow() - 1, 1).getValues()
+    .map(function (r) { try { return JSON.parse(r[0]); } catch (_) { return null; } })
+    .filter(function (b) { return b && b.billId; });
+  syncPut_(SYNC_BILLS_SHEET, bills, "billId");
+  Logger.log("Copied " + bills.length + " bill(s) into " + SYNC_BILLS_SHEET + ".");
 }
 
 function syncJson_(o) {
