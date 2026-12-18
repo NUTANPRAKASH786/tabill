@@ -59,16 +59,13 @@ td > input{display:block;height:5.4mm}
 .dwrap{position:relative;display:block;width:100%;height:100%}
 td > .dwrap{height:5.4mm} td > .dwrap > input{display:block;height:100%}
 .flex > .dwrap{flex:1;width:auto;height:5.6mm}
-.bfilters .dwrap{height:auto}
 .dwrap > input[type=date],.dwrap > input[type=time]{color:transparent}
 .dwrap > input[type=date]::-webkit-datetime-edit,.dwrap > input[type=time]::-webkit-datetime-edit{color:transparent}
-.dwrap > input[type=date]:focus,.dwrap > input[type=time]:focus{color:inherit}
-.dwrap > input[type=date]:focus::-webkit-datetime-edit,.dwrap > input[type=time]:focus::-webkit-datetime-edit{color:inherit}
 .dshow.t{padding:0 1px 0 3px}
+.dwrap > input::-webkit-datetime-edit{opacity:0}
 .dshow .ap{font-size:5pt;font-weight:700;margin-left:1px;align-self:flex-end;line-height:1;padding-bottom:1px}
 .dshow{position:absolute;inset:0;display:flex;align-items:center;padding:0 4px;pointer-events:none;white-space:nowrap;overflow:hidden;font:inherit;font-size:9.5pt;color:var(--ink)}
-.bfilters .dshow{font-size:14px;padding:0 8px}
-.dwrap > input:focus + .dshow{display:none}
+.bfilters .dshow{font:14px system-ui,sans-serif;padding:0 11px;color:#101828}
 @media screen{ .dshow:empty::before{content:"dd/mm/yyyy";color:#98a2b3} .dshow.t:empty::before{content:"--:--"} }
 .u{display:inline-block;border-bottom:1px dotted #444;vertical-align:bottom;height:5.4mm}
 .u > input{height:100%;background:var(--fill)}
@@ -127,6 +124,7 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
 .panel label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:#344054}
 .panel label input{border:1px solid #cfd4dc;border-radius:6px;padding:7px 8px;height:auto;background:#fff;font:inherit}
 .panel .acts{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.panel .acts button,.bhead button{min-height:38px}
 .panel button{font:inherit;border:1px solid var(--navy);background:#fff;color:var(--navy);padding:7px 12px;border-radius:6px;cursor:pointer}
 .panel button.primary{background:var(--navy);color:#fff}
 .panel button.danger{border-color:var(--err);color:var(--err)}
@@ -139,9 +137,19 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
 .hidden{display:none!important}
 #userBillsBar{max-width:210mm;margin:10px auto 0;background:#eef4ff;border:1px solid #c9d8f2;border-radius:8px;padding:8px 12px;font:14px system-ui,sans-serif;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #userBillsBar button{padding:4px 10px;border:1px solid #1e3a5f;border-radius:6px;background:#fff;color:#1e3a5f;cursor:pointer}
-.bfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:8px 0}
-.bfilters label{font-size:13px;color:#445}
-.bfilters input,.bfilters select{width:100%;box-sizing:border-box;padding:7px;border:1px solid #c5cbd6;border-radius:6px;font-size:14px}
+/* one look for every box in the Users and Saved Bills tabs: same height, white, same border */
+.panel input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]),.panel select{
+height:38px;box-sizing:border-box;width:100%;padding:0 10px;border:1px solid #cfd4dc;border-radius:8px;
+background:#fff;color:#101828;font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:none}
+.panel input:focus,.panel select:focus{outline:none;border-color:var(--navy);box-shadow:0 0 0 3px rgba(30,58,95,.15);background:#fff}
+.panel input::placeholder{color:#98a2b3}
+.panel td input{height:auto}
+.bfilters{display:grid;grid-template-columns:1.1fr 1.6fr 1fr 1fr auto;gap:10px 12px;margin:10px 0 14px;align-items:end}
+@media (max-width:700px){ .bfilters{grid-template-columns:1fr 1fr} .bfilters > div:nth-child(1),.bfilters > div:nth-child(2),.bfilters > .bclear{grid-column:1 / -1} .bfilters .bclear button{width:100%} }
+.bfilters label{display:block;font-size:12.5px;font-weight:600;color:#344054;margin:0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bfilters .bclear button{height:38px;white-space:nowrap}
+.bfilters .dwrap{height:38px}
+.bfilters .dwrap > input{height:38px}
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
 #draftBar{position:sticky;bottom:0;z-index:15;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;
@@ -150,7 +158,7 @@ background:#1e3a5f;color:#fff;padding:8px 12px;font:14px system-ui,sans-serif;bo
 .dtag{display:inline-block;background:#fff3cd;color:#5c4400;border-radius:10px;padding:0 7px;font-size:12px;font-weight:600;margin-right:4px}
 #syncBox{background:#f4f8ff;border:1px solid #c9d8f2;border-radius:8px;padding:8px 10px;margin:6px 0 10px}
 #syncBox .syncrow{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
-#syncBox input{flex:1 1 140px;padding:7px;border:1px solid #c5cbd6;border-radius:6px;font-size:14px}
+#syncBox input{flex:1 1 160px;width:auto}
 #syncBox button{padding:6px 10px;border:1px solid #1e3a5f;border-radius:6px;background:#fff;color:#1e3a5f;cursor:pointer}
 #syncStatus{font-size:13px;margin-left:6px}
 #syncStatus.ok{color:#1b7a3a}#syncStatus.err{color:#b42318}
@@ -249,11 +257,11 @@ textarea{resize:none}
 <p class="note">Every bill you save with "Save to Sheet" is also kept here. With Google Sheet sync on (Users tab), this list is the same on every device. "View" opens the bill in a new tab to read or print it, and your current form stays as it is. "Edit" loads it into the bill form; save it again to update the same Bill ID in the Google Sheet.</p>
 <div class="bfilters">
 <div><label for="bUser">User</label><select id="bUser"><option value="">All users</option></select></div>
-<div><label for="bText">Search (place, purpose, from/to, bill no.)</label><input id="bText" type="search" placeholder="e.g. Bilaspur"></div>
+<div><label for="bText">Search</label><input id="bText" type="search" placeholder="Place, purpose, bill no."></div>
 <div><label for="bFrom">Journey date from</label><input id="bFrom" type="date"></div>
 <div><label for="bTo">Journey date to</label><input id="bTo" type="date"></div>
+<div class="bclear"><button id="bReset">✕ Clear filters</button></div>
 </div>
-<div class="acts"><button id="bReset">Clear filters</button></div>
 <p id="bSummary"></p>
 <div style="overflow-x:auto"><table id="bTable"><thead><tr><th>Journey date</th><th>Name</th><th>Place of visit</th><th>Purpose</th><th>Bill No.</th><th>Total (Rs.)</th><th>Saved on</th><th></th></tr></thead><tbody></tbody></table>
 </div>
