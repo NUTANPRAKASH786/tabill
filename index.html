@@ -74,6 +74,7 @@ td input[type=date],td input[type=time]{cursor:pointer;font-size:9.5pt}
 .sig{display:flex;justify-content:space-between;align-items:flex-end;margin-top:11mm}
 .sig > div{display:flex;flex-direction:column;gap:1.5mm}
 .sig .right{align-items:flex-end}
+.sig .flex{align-items:center}
 .rowctl{display:flex;gap:6px;justify-content:flex-end;margin-top:1.5mm}
 .rowctl button{font:12px system-ui,sans-serif;border:1px solid #9aa4b2;background:#fff;border-radius:5px;
 padding:3px 9px;cursor:pointer;color:var(--navy)}
@@ -666,7 +667,9 @@ const list = loadUsers().sort((a,b) => a.name.localeCompare(b.name));
 const sel = $("#userSelect"), cur = sel.value;
 sel.innerHTML = '<option value="">— Select user —</option>';
 list.forEach(u => { const o = document.createElement("option"); o.value = u.id; o.textContent = userLabel(u); sel.appendChild(o); });
-sel.value = list.some(u => u.id === cur) ? cur : "";
+const formStaff = ($('[data-k="staffNo"]') || {}).value;
+const match = formStaff && list.find(u => u.staffNo === formStaff.trim());
+sel.value = list.some(u => u.id === cur) ? cur : (match ? match.id : "");
 const tb = $("#uTable tbody"); tb.innerHTML = "";
 list.forEach(u => {
 const tr = tb.insertRow();
@@ -691,8 +694,21 @@ const list = loadUsers();
 const dup = list.find(x => x.staffNo === u.staffNo && x.id !== u.id);
 if (dup){ toast("This Staff No. is already saved for \"" + dup.name + "\".", "err", 4500); return; }
 const i = list.findIndex(x => x.id === u.id);
+const oldStaff = i >= 0 ? list[i].staffNo : null;
 if (i >= 0) list[i] = u; else list.push(u);
-if (storeUsers(list)){ editUser(null); renderUsers(); toast(i >= 0 ? "User updated ✔" : "User saved ✔", "ok"); syncSoon(); }
+if (storeUsers(list)){
+editUser(null); renderUsers();
+const formStaff = $('[data-k="staffNo"]').value.trim();
+const inForm = i >= 0 && (formStaff === oldStaff || formStaff === u.staffNo || $("#userSelect").value === u.id);
+if (inForm){ fillFromUser(u); toast("User updated ✔ — the bill form now shows the new details.", "ok", 4000); }
+else toast(i >= 0 ? "User updated ✔" : "User saved ✔", "ok");
+syncSoon();
+}
+}
+function fillFromUser(u){
+UF.forEach(k => { const inp = $(`[data-k="${k}"]`); if (inp) inp.value = u[k] || ""; });
+$("#userSelect").value = u.id;
+recalc(); saveDraft(); updateUserBillsBar();
 }
 function applyUser(id){
 const u = loadUsers().find(x => x.id === id);
