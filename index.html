@@ -121,6 +121,13 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
 .panel td button{padding:3px 8px;font-size:12px}
 .panel .note{color:#475467;font-size:12.5px;margin:6px 0}
 .hidden{display:none!important}
+#userBillsBar{max-width:210mm;margin:10px auto 0;background:#eef4ff;border:1px solid #c9d8f2;border-radius:8px;padding:8px 12px;font:14px system-ui,sans-serif;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#userBillsBar button{padding:4px 10px;border:1px solid #1e3a5f;border-radius:6px;background:#fff;color:#1e3a5f;cursor:pointer}
+.bfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:8px 0}
+.bfilters label{font-size:13px;color:#445}
+.bfilters input,.bfilters select{width:100%;box-sizing:border-box;padding:7px;border:1px solid #c5cbd6;border-radius:6px;font-size:14px}
+#bTable td.r{text-align:right}
+#bSummary{font-size:13px;color:#445;margin:6px 0}
 
 @media screen and (max-width:820px){
 .page{transform-origin:top left}
@@ -131,7 +138,7 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
 @page{size:A4;margin:0}
 @media print{
 html,body{background:#fff}
-.bar,#toast,.rowctl,.hint,.del,.noprint,#usersPanel{display:none!important}
+.bar,#toast,.rowctl,.hint,.del,.noprint,#usersPanel,#billsPanel,#userBillsBar{display:none!important}
 #billView{display:block!important}
 .page{margin:0;box-shadow:none;page-break-after:always;min-height:auto;height:297mm;overflow:hidden}
 .page:last-child{page-break-after:auto}
@@ -149,11 +156,12 @@ textarea{resize:none}
 <div class="bar">
 <span class="title">T.A. Final Bill – Annexure IV</span>
 <button class="tab active" id="tabBill" title="Bill form">📄 Bill</button>
-<button class="tab" id="tabUsers" title="Users jodein / badlein">👤 Users</button>
-<select id="userSelect" title="User chunein — basic details apne aap bhar jayengi"><option value="">— Select user —</option></select>
+<button class="tab" id="tabUsers" title="Add or edit users">👤 Users</button>
+<button class="tab" id="tabBills" title="Saved bills on this device">🗂️ Bills</button>
+<select id="userSelect" title="Choose a user to fill the basic details automatically"><option value="">— Select user —</option></select>
 <button class="primary" id="btnSave" title="Save to Google Sheet">💾 Save to Sheet</button>
-<button id="btnPrint" title="Print ya PDF">🖨️ Print / PDF</button>
-<button id="btnNew" title="Naya bill (form clear)">🧹 New / Clear</button>
+<button id="btnPrint" title="Print or save as PDF">🖨️ Print / PDF</button>
+<button id="btnNew" title="New bill (clears the form)">🧹 New / Clear</button>
 </div>
 <div id="toast"></div>
 
@@ -187,6 +195,27 @@ This list is saved only in this browser/phone, not on any server. To use it on a
 </div>
 </section>
 
+<section class="panel hidden" id="billsPanel">
+<h2 style="margin:0 0 6px">🗂️ Saved bills</h2>
+<p class="note">Every bill you save with "Save to Sheet" is also kept here, on this device. Open a bill to see it again, print it, or change and save it again (the same Bill ID is updated in the Google Sheet).</p>
+<div class="bfilters">
+<div><label for="bUser">User</label><select id="bUser"><option value="">All users</option></select></div>
+<div><label for="bText">Search (place, purpose, from/to, bill no.)</label><input id="bText" type="search" placeholder="e.g. Bilaspur"></div>
+<div><label for="bFrom">Journey date from</label><input id="bFrom" type="date"></div>
+<div><label for="bTo">Journey date to</label><input id="bTo" type="date"></div>
+</div>
+<div class="acts"><button id="bReset">Clear filters</button></div>
+<p id="bSummary"></p>
+<div style="overflow-x:auto"><table id="bTable"><thead><tr><th>Journey date</th><th>Name</th><th>Place of visit</th><th>Purpose</th><th>Bill No.</th><th>Total (Rs.)</th><th>Saved on</th><th></th></tr></thead><tbody></tbody></table>
+</div>
+<p class="note hidden" id="bEmpty">No saved bills match.</p>
+<div class="acts">
+<button id="bExport">⬆️ Export bills (backup file)</button>
+<button id="bImportBtn">⬇️ Import bills</button>
+<input type="file" id="bImport" accept="application/json,.json" class="hidden">
+</div>
+</section>
+<div id="userBillsBar" class="noprint hidden"><span id="userBillsText"></span><button id="userBillsBtn">View saved bills</button></div>
 <div class="wrap" id="billView">
 <!-- ======================= PAGE 1 ======================= -->
 <section class="page" id="p1">
@@ -561,6 +590,7 @@ const data = collect(true);
 if (!data.fields.name || !data.fields.staffNo){ toast("Name and Staff No. are required.", "err"); return; }
 if (!data.totals.grandTotal){ toast("The bill has no amount. Enter at least one amount (journey, taxi, DA, hotel or other) before saving.", "err"); return; }
 if (!SCRIPT_URL){ toast("Google Sheet link is not set (SCRIPT_URL in index.html).", "err", 5000); return; }
+storeBill(collect());
 const btn = $("#btnSave"); btn.disabled = true; btn.textContent = "Saving…";
 const body = JSON.stringify(data);
 try{
@@ -631,18 +661,23 @@ if (!u) return;
 UF.forEach(k => { const inp = $(`[data-k="${k}"]`); if (inp) inp.value = u[k] || ""; });
 $("#userSelect").value = id;
 recalc(); saveDraft();
+updateUserBillsBar();
 toast("Details filled for " + u.name + " ✔", "ok");
 }
 function showTab(t){
-const users = t === "users";
-$("#usersPanel").classList.toggle("hidden", !users);
-$("#billView").classList.toggle("hidden", users);
-$("#tabUsers").classList.toggle("active", users);
-$("#tabBill").classList.toggle("active", !users);
+$("#usersPanel").classList.toggle("hidden", t !== "users");
+$("#billsPanel").classList.toggle("hidden", t !== "bills");
+$("#billView").classList.toggle("hidden", t !== "bill");
+$("#userBillsBar").classList.toggle("hidden", t !== "bill" || !$("#userBillsText").textContent);
+$("#tabUsers").classList.toggle("active", t === "users");
+$("#tabBills").classList.toggle("active", t === "bills");
+$("#tabBill").classList.toggle("active", t === "bill");
+if (t === "bills") renderBills();
 window.scrollTo(0, 0);
 }
 $("#tabBill").onclick = () => showTab("bill");
 $("#tabUsers").onclick = () => showTab("users");
+$("#tabBills").onclick = () => showTab("bills");
 $("#userSelect").onchange = e => { if (e.target.value) applyUser(e.target.value); };
 $("#uSave").onclick = saveUser;
 $("#uClear").onclick = () => editUser(null);
@@ -672,8 +707,110 @@ if (storeUsers(list)){ renderUsers(); toast(added + " added, " + updated + " upd
 };
 
 buildHotel();
+
+/* ===== Saved bills (this device only) ===== */
+const BILLS_KEY = "tabill_bills_v1";
+function loadBills(){ try{ const b = JSON.parse(localStorage.getItem(BILLS_KEY) || "[]"); return Array.isArray(b) ? b : []; }catch(_){ return []; } }
+function storeBills(list){ try{ localStorage.setItem(BILLS_KEY, JSON.stringify(list)); return true; }catch(_){ toast("Bill could not be kept on this device (storage full or blocked). Export a backup and delete old bills.", "err", 6000); return false; } }
+function storeBill(data){
+const list = loadBills(), i = list.findIndex(b => b.billId === data.billId);
+if (i >= 0) list[i] = data; else list.push(data);
+storeBills(list);
+}
+function billDates(b){
+const ds = [];
+for (const k of ["journey","taxi","da"]) for (const r of (b[k] || [])) for (const f of ["depDate","arrDate","date"]) if (r[f]) ds.push(r[f]);
+ds.sort();
+return { first: ds[0] || (b.savedAt || "").slice(0,10), last: ds[ds.length-1] || (b.savedAt || "").slice(0,10) };
+}
+const dmy = d => d ? d.split("-").reverse().join("-") : "";
+function billText(b){
+const f = b.fields || {}, parts = [f.placeOfVisit, f.purpose, f.billNo, b.billId, f.name, f.staffNo];
+for (const r of (b.journey || []).concat(b.taxi || [])) parts.push(r.from, r.to);
+return parts.filter(Boolean).join(" ").toLowerCase();
+}
+function filteredBills(){
+const staff = $("#bUser").value, q = $("#bText").value.trim().toLowerCase(), from = $("#bFrom").value, to = $("#bTo").value;
+return loadBills().filter(b => {
+const f = b.fields || {}, d = billDates(b);
+if (staff && f.staffNo !== staff) return false;
+if (q && !q.split(/\s+/).every(w => billText(b).includes(w))) return false;
+if (from && d.last < from) return false;
+if (to && d.first > to) return false;
+return true;
+}).sort((a,b) => billDates(b).first.localeCompare(billDates(a).first));
+}
+function renderBillUsers(){
+const sel = $("#bUser"), cur = sel.value, seen = new Map();
+loadUsers().forEach(u => seen.set(u.staffNo, u.name));
+loadBills().forEach(b => { const f = b.fields || {}; if (f.staffNo && !seen.has(f.staffNo)) seen.set(f.staffNo, f.name || ""); });
+sel.innerHTML = '<option value="">All users</option>';
+[...seen].sort((a,b) => a[1].localeCompare(b[1])).forEach(([no, nm]) => { const o = document.createElement("option"); o.value = no; o.textContent = nm + " (" + no + ")"; sel.appendChild(o); });
+sel.value = seen.has(cur) ? cur : "";
+}
+function renderBills(){
+renderBillUsers();
+const list = filteredBills(), tb = $("#bTable tbody"); tb.innerHTML = "";
+let sum = 0;
+list.forEach(b => {
+const f = b.fields || {}, d = billDates(b), tot = (b.totals && b.totals.grandTotal) || 0; sum += tot;
+const tr = tb.insertRow();
+tr.insertCell().textContent = d.first === d.last ? dmy(d.first) : dmy(d.first) + " to " + dmy(d.last);
+for (const v of [f.name, f.placeOfVisit, f.purpose, f.billNo]) tr.insertCell().textContent = v || "";
+const c1 = tr.insertCell(); c1.className = "r"; c1.textContent = fmt(tot);
+tr.insertCell().textContent = b.savedAt ? new Date(b.savedAt).toLocaleDateString("en-IN") : "";
+const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-b="open">Open</button><button class="danger" data-b="del">Delete</button></div>';
+c.querySelector('[data-b="open"]').onclick = () => openBill(b.billId);
+c.querySelector('[data-b="del"]').onclick = () => {
+if (!confirm("Delete this saved bill from this device?\n(" + (f.name || "") + ", " + (f.placeOfVisit || "") + ", " + dmy(d.first) + ")\nIt stays in the Google Sheet.")) return;
+storeBills(loadBills().filter(x => x.billId !== b.billId)); renderBills(); updateUserBillsBar(); toast("Saved bill deleted from this device.");
+};
+});
+$("#bSummary").textContent = list.length ? list.length + " bill(s), total Rs. " + fmt(sum) : "";
+$("#bTable").classList.toggle("hidden", !list.length);
+$("#bEmpty").classList.toggle("hidden", !!list.length);
+}
+function openBill(id){
+const b = loadBills().find(x => x.billId === id);
+if (!b) return;
+if (!confirm("Open this bill? The current form will be replaced.")) return;
+restore(b); saveDraft(); updateUserBillsBar(); showTab("bill");
+toast("Bill opened (" + id + "). Save again to update it in the Google Sheet.", "ok", 4500);
+}
+function updateUserBillsBar(){
+const staff = $('[data-k="staffNo"]').value.trim(), name = $('[data-k="name"]').value.trim();
+const n = staff ? loadBills().filter(b => (b.fields || {}).staffNo === staff).length : 0;
+$("#userBillsText").textContent = n ? "📂 " + (name || staff) + " has " + n + " saved bill(s) on this device." : "";
+$("#userBillsBar").classList.toggle("hidden", !n || $("#billView").classList.contains("hidden"));
+}
+$("#userBillsBtn").onclick = () => { $("#bUser").value = ""; renderBillUsers(); $("#bUser").value = $('[data-k="staffNo"]').value.trim(); showTab("bills"); };
+["bUser","bText","bFrom","bTo"].forEach(id => $("#" + id).addEventListener("input", renderBills));
+$("#bReset").onclick = () => { ["bUser","bText","bFrom","bTo"].forEach(id => $("#" + id).value = ""); renderBills(); };
+$("#bExport").onclick = () => {
+const a = document.createElement("a");
+a.href = URL.createObjectURL(new Blob([JSON.stringify(loadBills(), null, 2)], { type:"application/json" }));
+a.download = "tabill-bills.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("#bImportBtn").onclick = () => $("#bImport").click();
+$("#bImport").onchange = async e => {
+const file = e.target.files[0]; e.target.value = "";
+if (!file) return;
+try{
+const inc = JSON.parse(await file.text());
+if (!Array.isArray(inc)) throw 0;
+const list = loadBills(); let added = 0, updated = 0;
+inc.forEach(b => {
+if (!b || typeof b.billId !== "string" || !b.fields || typeof b.fields !== "object") return;
+const i = list.findIndex(x => x.billId === b.billId);
+if (i >= 0){ list[i] = b; updated++; } else { list.push(b); added++; }
+});
+if (storeBills(list)){ renderBills(); updateUserBillsBar(); toast(added + " added, " + updated + " updated ✔", "ok"); }
+}catch(_){ toast("This file is not a valid bills backup.", "err"); }
+};
 restore(loadDraft());
 renderUsers();
+updateUserBillsBar();
+$('[data-k="staffNo"]').addEventListener("change", updateUserBillsBar);
 document.addEventListener("change", e => {
 if (e.target.matches("[data-skip]")){ applySkip(); recalc(); saveDraft(); }
 });
