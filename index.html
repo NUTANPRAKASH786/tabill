@@ -102,6 +102,26 @@ padding:5px 8px;margin:2mm 0;display:flex;flex-wrap:wrap;gap:6px;align-items:cen
 .skipbar .skip{margin-left:0}
 
 
+.bar select{font:inherit;border:1px solid var(--gold);background:#fff;color:var(--navy);padding:6px 8px;border-radius:6px;max-width:220px}
+.bar .tab.active{background:#fff;color:var(--navy);font-weight:700}
+.panel{width:210mm;max-width:calc(100vw - 16px);margin:14px auto;background:#fff;padding:6mm 8mm;box-shadow:0 2px 10px rgba(0,0,0,.18);
+font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
+.panel h2{margin:0 0 3mm;font-size:18px;color:var(--navy)}
+.panel .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 12px;margin-bottom:10px}
+.panel label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:#344054}
+.panel label input{border:1px solid #cfd4dc;border-radius:6px;padding:7px 8px;height:auto;background:#fff;font:inherit}
+.panel .acts{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.panel button{font:inherit;border:1px solid var(--navy);background:#fff;color:var(--navy);padding:7px 12px;border-radius:6px;cursor:pointer}
+.panel button.primary{background:var(--navy);color:#fff}
+.panel button.danger{border-color:var(--err);color:var(--err)}
+.panel table{table-layout:auto;font-size:13px}
+.panel th,.panel td{border:1px solid #d0d5dd;padding:5px 6px;height:auto;text-align:left}
+.panel th{background:#f2f4f7;font-weight:600}
+.panel td .acts{margin:0;gap:4px}
+.panel td button{padding:3px 8px;font-size:12px}
+.panel .note{color:#475467;font-size:12.5px;margin:6px 0}
+.hidden{display:none!important}
+
 @media screen and (max-width:820px){
 .page{transform-origin:top left}
 .wrap{overflow-x:auto}
@@ -111,7 +131,8 @@ padding:5px 8px;margin:2mm 0;display:flex;flex-wrap:wrap;gap:6px;align-items:cen
 @page{size:A4;margin:0}
 @media print{
 html,body{background:#fff}
-.bar,#toast,.rowctl,.hint,.del,.noprint{display:none!important}
+.bar,#toast,.rowctl,.hint,.del,.noprint,#usersPanel{display:none!important}
+#billView{display:block!important}
 .page{margin:0;box-shadow:none;page-break-after:always;min-height:auto;height:297mm;overflow:hidden}
 .page:last-child{page-break-after:auto}
 input,textarea,input[readonly]{background:transparent!important;box-shadow:none!important}
@@ -127,13 +148,46 @@ textarea{resize:none}
 
 <div class="bar">
 <span class="title">T.A. Final Bill – Annexure IV</span>
+<button class="tab active" id="tabBill" title="Bill form">📄 Bill</button>
+<button class="tab" id="tabUsers" title="Users jodein / badlein">👤 Users</button>
+<select id="userSelect" title="User chunein — basic details apne aap bhar jayengi"><option value="">— Select user —</option></select>
 <button class="primary" id="btnSave" title="Google Sheet mein save karein">💾 Save to Sheet</button>
 <button id="btnPrint" title="Print ya PDF">🖨️ Print / PDF</button>
 <button id="btnNew" title="Naya bill (form clear)">🧹 New / Clear</button>
 </div>
 <div id="toast"></div>
 
-<div class="wrap">
+<section class="panel hidden" id="usersPanel">
+<h2>👤 Users</h2>
+<p class="note">Yahan employee ki basic details ek baar save karein. Bill form ke upar "Select user" se chunne par ye details apne aap bhar jayengi.
+Data sirf isi browser/phone mein save hota hai (kisi server par nahi). Doosre device ke liye "Export" / "Import" use karein.</p>
+<input type="hidden" id="uId">
+<div class="grid">
+<label>Name *<input id="u_name" autocomplete="off"></label>
+<label>Designation<input id="u_designation" autocomplete="off"></label>
+<label>Staff No. *<input id="u_staffNo" autocomplete="off"></label>
+<label>Head Quarter<input id="u_hq" autocomplete="off"></label>
+<label>Deptt. / Section<input id="u_dept" autocomplete="off"></label>
+<label>Basic Pay<input id="u_basicPay" inputmode="decimal" autocomplete="off"></label>
+<label>Area / Sub Area<input id="u_area" autocomplete="off"></label>
+<label>Colliery / Unit<input id="u_colliery" autocomplete="off"></label>
+<label>Controlling Officer Designation<input id="u_coDesignation" autocomplete="off"></label>
+</div>
+<div class="acts">
+<button class="primary" id="uSave">💾 Save user</button>
+<button id="uFromForm" title="Bill form mein bhari details yahan le aayein">⬇️ Bill form se bharein</button>
+<button id="uClear">🧹 Clear</button>
+</div>
+<table id="uTable"><thead><tr><th>Name</th><th>Designation</th><th>Staff No.</th><th>HQ</th><th>Basic Pay</th><th></th></tr></thead><tbody></tbody></table>
+<p class="note" id="uEmpty">Abhi koi user save nahi hai.</p>
+<div class="acts">
+<button id="uExport">⬆️ Export (backup file)</button>
+<button id="uImportBtn">⬇️ Import</button>
+<input type="file" id="uImport" accept="application/json,.json" class="hidden">
+</div>
+</section>
+
+<div class="wrap" id="billView">
 <!-- ======================= PAGE 1 ======================= -->
 <section class="page" id="p1">
 <div class="annex">Annexure- IV</div>
@@ -531,8 +585,95 @@ restore({ fields: f }); saveDraft(); toast("Naya bill ready.");
 }
 
 
+/* ===== Users: saved employee details (this browser only) ===== */
+const USERS_KEY = "tabill_users_v1";
+const UF = ["name","designation","staffNo","hq","dept","basicPay","area","colliery","coDesignation"];
+function loadUsers(){ try{ const u = JSON.parse(localStorage.getItem(USERS_KEY) || "[]"); return Array.isArray(u) ? u : []; }catch(_){ return []; } }
+function storeUsers(list){ try{ localStorage.setItem(USERS_KEY, JSON.stringify(list)); return true; }catch(_){ toast("Users save nahi hue (browser storage band hai?)", "err"); return false; } }
+const userLabel = u => u.name + (u.staffNo ? " (" + u.staffNo + ")" : "");
+
+function renderUsers(){
+const list = loadUsers().sort((a,b) => a.name.localeCompare(b.name));
+const sel = $("#userSelect"), cur = sel.value;
+sel.innerHTML = '<option value="">— Select user —</option>';
+list.forEach(u => { const o = document.createElement("option"); o.value = u.id; o.textContent = userLabel(u); sel.appendChild(o); });
+sel.value = list.some(u => u.id === cur) ? cur : "";
+const tb = $("#uTable tbody"); tb.innerHTML = "";
+list.forEach(u => {
+const tr = tb.insertRow();
+for (const k of ["name","designation","staffNo","hq","basicPay"]) tr.insertCell().textContent = u[k] || "";
+const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-u="use">Use</button><button data-u="edit">Edit</button><button class="danger" data-u="del">Delete</button></div>';
+c.querySelector('[data-u="use"]').onclick = () => { applyUser(u.id); showTab("bill"); };
+c.querySelector('[data-u="edit"]').onclick = () => editUser(u);
+c.querySelector('[data-u="del"]').onclick = () => {
+if (!confirm("User \"" + userLabel(u) + "\" hatayein?")) return;
+storeUsers(loadUsers().filter(x => x.id !== u.id)); renderUsers(); toast("User hata diya.");
+};
+});
+$("#uTable").classList.toggle("hidden", !list.length);
+$("#uEmpty").classList.toggle("hidden", !!list.length);
+}
+function editUser(u){ $("#uId").value = u ? u.id : ""; UF.forEach(k => $("#u_" + k).value = (u && u[k]) || ""); $("#u_name").focus(); }
+function saveUser(){
+const u = { id: $("#uId").value || ("U" + Date.now().toString(36)) };
+UF.forEach(k => u[k] = $("#u_" + k).value.trim());
+if (!u.name || !u.staffNo){ toast("Name aur Staff No. zaroori hain.", "err"); return; }
+const list = loadUsers();
+const dup = list.find(x => x.staffNo === u.staffNo && x.id !== u.id);
+if (dup){ toast("Ye Staff No. pehle se \"" + dup.name + "\" ke naam se hai.", "err", 4500); return; }
+const i = list.findIndex(x => x.id === u.id);
+if (i >= 0) list[i] = u; else list.push(u);
+if (storeUsers(list)){ editUser(null); renderUsers(); toast(i >= 0 ? "User update ho gaya ✔" : "User save ho gaya ✔", "ok"); }
+}
+function applyUser(id){
+const u = loadUsers().find(x => x.id === id);
+if (!u) return;
+UF.forEach(k => { const inp = $(`[data-k="${k}"]`); if (inp) inp.value = u[k] || ""; });
+$("#userSelect").value = id;
+recalc(); saveDraft();
+toast(u.name + " ki details bhar di gayi ✔", "ok");
+}
+function showTab(t){
+const users = t === "users";
+$("#usersPanel").classList.toggle("hidden", !users);
+$("#billView").classList.toggle("hidden", users);
+$("#tabUsers").classList.toggle("active", users);
+$("#tabBill").classList.toggle("active", !users);
+window.scrollTo(0, 0);
+}
+$("#tabBill").onclick = () => showTab("bill");
+$("#tabUsers").onclick = () => showTab("users");
+$("#userSelect").onchange = e => { if (e.target.value) applyUser(e.target.value); };
+$("#uSave").onclick = saveUser;
+$("#uClear").onclick = () => editUser(null);
+$("#uFromForm").onclick = () => { UF.forEach(k => { const inp = $(`[data-k="${k}"]`); if (inp) $("#u_" + k).value = inp.value; }); };
+$("#uExport").onclick = () => {
+const blob = new Blob([JSON.stringify(loadUsers(), null, 2)], { type: "application/json" });
+const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "tabill-users.json"; a.click();
+setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("#uImportBtn").onclick = () => $("#uImport").click();
+$("#uImport").onchange = async e => {
+const file = e.target.files[0]; e.target.value = "";
+if (!file) return;
+try{
+const data = JSON.parse(await file.text());
+if (!Array.isArray(data)) throw new Error("format");
+const list = loadUsers(); let added = 0, updated = 0;
+for (const r of data){
+if (!r || typeof r !== "object" || !r.name || !r.staffNo) continue;
+const u = { id: String(r.id || ("U" + Date.now().toString(36) + added)) };
+UF.forEach(k => u[k] = String(r[k] ?? "").slice(0, 200));
+const i = list.findIndex(x => x.staffNo === u.staffNo);
+if (i >= 0){ u.id = list[i].id; list[i] = u; updated++; } else { list.push(u); added++; }
+}
+if (storeUsers(list)){ renderUsers(); toast(added + " naye, " + updated + " update hue ✔", "ok"); }
+}catch(_){ toast("Ye file sahi users backup nahi hai.", "err"); }
+};
+
 buildHotel();
 restore(loadDraft());
+renderUsers();
 document.addEventListener("change", e => {
 if (e.target.matches("[data-skip]")){ applySkip(); recalc(); saveDraft(); }
 });
