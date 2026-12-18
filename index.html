@@ -153,6 +153,14 @@ background:#fff;color:#101828;font:14px system-ui,-apple-system,"Segoe UI",Robot
 .bfilters .dwrap > input{height:38px}
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
+td.dcell{position:relative}
+.dpick{position:absolute;left:2px;top:50%;transform:translateY(-50%);width:15px;height:15px;padding:0;border:1.5px solid #98a2b3;border-radius:4px;background:#fff;
+color:#fff;font:700 10px/1 system-ui,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2}
+.dpick.on{background:#1d7a3a;border-color:#1d7a3a}
+td.dcell > input{padding-left:20px}
+body.viewmode .dpick{pointer-events:none}
+body.da-both .dpick{opacity:.25;pointer-events:none}
+@media print{ td.dcell > input{padding-left:4px} }
 .damode{display:inline-flex;gap:4px;margin-left:10px;font:600 12px system-ui,sans-serif;vertical-align:middle}
 .damode label{display:inline-flex;align-items:center;gap:4px;border:1px solid #c5cbd6;border-radius:14px;padding:2px 10px 2px 6px;cursor:pointer;background:#fff;color:#344054}
 .damode input{width:auto;height:auto;margin:0;accent-color:var(--navy)}
@@ -362,10 +370,8 @@ textarea{resize:none}
 
 <div data-sec="da">
 <h3>3.&nbsp; Daily Allowance :
-<span class="damode noprint" title="Ordinary or Specified: worked out by itself. Both: type the days and amounts.">
-<label><input type="radio" name="daModePick" value="O"> Ordinary</label>
-<label><input type="radio" name="daModePick" value="S"> Specified</label>
-<label><input type="radio" name="daModePick" value="B"> Both</label>
+<span class="damode noprint" title="Tick when one tour has both Ordinary and Specified DA: then type the days and amounts by hand.">
+<label><input type="checkbox" id="daBoth"> Both Ordinary &amp; Specified (enter by hand)</label>
 </span><input type="hidden" data-k="daMode"></h3>
 <table id="tDA">
 <colgroup><col style="width:11.5%"><col style="width:7%"><col style="width:11.5%"><col style="width:7%"><col style="width:5.5%"><col style="width:7%"><col style="width:19.25%"><col style="width:19.25%"><col style="width:12%"><col style="width:0"></colgroup>
@@ -383,7 +389,7 @@ textarea{resize:none}
 </table>
 <div class="rowctl"><button data-add="da">+ Row</button></div>
 <p class="hint noprint" id="daRule" style="font-weight:600;color:#1e3a5f"></p>
-<p class="hint noprint">Tip: choose <b>Ordinary</b> or <b>Specified</b> next to "Daily Allowance", fill the H.Q. departure and arrival date and time, and the rate per day at the top: the DA is worked out by itself. Choose <b>Both</b> when one tour has both kinds; then type the days and amounts.</p>
+<p class="hint noprint">Tip: fill the H.Q. departure and arrival date and time, tick ✔ the small box in the <b>Ordinary</b> or <b>Specified</b> column of each row, and enter the rates at the top: the DA is worked out by itself. If one tour has both, tick <b>Both</b> next to "Daily Allowance" and type the days and amounts.</p>
 </div>
 
 <table style="margin-top:4mm;border:0">
@@ -569,6 +575,18 @@ if (ro){ inp.readOnly = true; }
 if (values[key] != null) inp.value = values[key];
 td.appendChild(inp); tr.appendChild(td);
 }
+if (kind === "da"){
+// each DA row is Ordinary or Specified: a small tick inside those two cells chooses it
+const t = document.createElement("input"); t.type = "hidden"; t.dataset.f = "type"; t.value = values.type === "S" ? "S" : "O";
+tr.appendChild(t);
+for (const [f, v, lbl] of [["da1", "O", "Ordinary DA"], ["da2", "S", "Specified DA"]]){
+const cell = $(`[data-f="${f}"]`, tr).parentElement, b = document.createElement("button");
+b.type = "button"; b.className = "dpick noprint"; b.dataset.v = v; b.title = "This row is " + lbl;
+b.onclick = () => { if (daMode() === "B") return; t.value = v; paintDaPick(tr); recalc(); saveDraft(); };
+cell.classList.add("dcell"); cell.appendChild(b);
+}
+paintDaPick(tr);
+}
 const d = document.createElement("td"); d.className = "del";
 d.innerHTML = '<button type="button" title="Row hatayein">×</button>';
 d.firstChild.onclick = () => {
@@ -578,6 +596,10 @@ recalc(); saveDraft();
 };
 tr.appendChild(d); tb.appendChild(tr);
 return tr;
+}
+function paintDaPick(tr){
+const v = ($('[data-f="type"]', tr) || {}).value || "O";
+$$(".dpick", tr).forEach(b => { const on = b.dataset.v === v; b.classList.toggle("on", on); b.textContent = on ? "✔" : ""; b.setAttribute("aria-pressed", on); });
 }
 function rowsData(kind){
 return $$(ROWDEF[kind].tbody + " tr").map(tr => {
@@ -615,15 +637,15 @@ const mins = m ? (+m[1]) * 60 + (+m[2]) : num(hoursV) * 60;
 if (!X && !mins) return 0;
 return X + (mins === 0 ? 0 : mins <= 720 ? 0.5 : 1);
 }
-function daMode(){ const v = ($('[data-k="daMode"]') || {}).value; return v === "S" || v === "B" ? v : "O"; }
+function daMode(){ return ($('[data-k="daMode"]') || {}).value === "B" ? "B" : "R"; }   // B = both, by hand; R = by row ticks
 function daEligible(){
 let total = 0, ord = 0, spe = 0; const parts = [];
 $$("#tDA tbody tr").forEach(tr => {
 const d = $('[data-f="days"]', tr).value, h = $('[data-f="hours"]', tr).value;
 if (!d && !h) return;
-const n = daRuleDays(d, h);
-total += n;
-parts.push((d || 0) + " d " + (h || "0:00") + " h → " + n);
+const n = daRuleDays(d, h), S = ($('[data-f="type"]', tr) || {}).value === "S";
+total += n; if (S) spe += n; else ord += n;
+parts.push((d || 0) + " d " + (h || "0:00") + " h → " + n + (S ? " (Specified)" : " (Ordinary)"));
 });
 return { total, ord, spe, parts };
 }
@@ -640,15 +662,15 @@ const el = daEligible(), d1 = $('[data-k="da1Days"]'), d2 = $('[data-k="da2Days"
 // with times filled, the day counts come from the rule (read-only); without times they are typed by hand as before
 // Ordinary or Specified: the rule fills that column's days (read-only). Both: everything is typed by hand.
 const mode = daMode();
-$$('input[name="daModePick"]').forEach(r => r.checked = r.value === mode);
-for (const [inp, which] of [[d1, "O"], [d2, "S"]]){
-if (mode !== "B" && el.total){ inp.value = mode === which ? String(el.total) : ""; inp.readOnly = true; inp.dataset.rule = "1"; inp.title = "Worked out from the H.Q. departure and arrival times"; }
+$("#daBoth").checked = mode === "B"; document.body.classList.toggle("da-both", mode === "B");
+for (const [inp, n] of [[d1, el.ord], [d2, el.spe]]){
+if (mode !== "B" && el.total){ inp.value = n ? String(n) : ""; inp.readOnly = true; inp.dataset.rule = "1"; inp.title = "Worked out from the H.Q. departure and arrival times"; }
 else if (inp.dataset.rule === "1"){ inp.readOnly = false; inp.dataset.rule = ""; inp.title = ""; if (mode !== "B") inp.value = ""; }
 }
 const info = $("#daRule");
 if (info) info.textContent = mode === "B"
 ? "Both Ordinary and Specified: type the days at the top and the DA amount of each row in the Ordinary / Specified columns." + (el.total ? " By the rule the H.Q. absence gives " + el.total + " day(s) in all." : "")
-: el.total ? "DA days by the rule (up to 12 h = ½ day, more than 12 h = 1 day): " + el.parts.join(", ") + " · Total " + el.total + " day(s), " + (mode === "S" ? "Specified" : "Ordinary") + "." : "";
+: el.total ? "DA days by the rule (up to 12 h = ½ day, more than 12 h = 1 day): " + el.parts.join(", ") + " · Total " + el.total + " day(s)." : "";
 }
 const da1Days = num($('[data-k="da1Days"]').value), da1Rate = num($('[data-k="da1Rate"]').value);
 const da2Days = num($('[data-k="da2Days"]').value), da2Rate = num($('[data-k="da2Rate"]').value);
@@ -666,7 +688,7 @@ if (mode === "B"){
 ["da1","da2"].forEach(f => { g(f).dataset.auto = ""; });
 }
 else if (rowHasTime){
-const n = daRuleDays(g("days").value, g("hours").value), S = mode === "S";
+const n = daRuleDays(g("days").value, g("hours").value), S = (g("type") || {}).value === "S";
 for (const [f, on, rt] of [["da1", !S, da1Rate], ["da2", S, da2Rate]]){
 const inp = g(f);
 if (inp.value && inp.dataset.auto !== "1") continue;            // typed by hand: keep it
@@ -1268,11 +1290,12 @@ if (t !== "TA Bill") document.title = t;
 window.addEventListener("beforeprint", setPrintTitle);
 window.addEventListener("afterprint", () => { if (titleBeforePrint){ document.title = titleBeforePrint; titleBeforePrint = null; } });
 $("#btnNew").onclick = newBill;
-$$('input[name="daModePick"]').forEach(r => r.addEventListener("change", () => {
-$('[data-k="daMode"]').value = r.value;
-if (r.value === "B") toast("Both: type the DA days and amounts by hand.", "ok", 3500);
+$("#daBoth").addEventListener("input", e => {   // runs before the page-wide input handler that recalculates
+$('[data-k="daMode"]').value = e.target.checked ? "B" : "";
+if (e.target.checked) toast("Both: type the DA days and amounts by hand. The row ticks are off.", "ok", 4000);
+else $$('#tDA [data-f="da1"], #tDA [data-f="da2"]').forEach(i => i.dataset.auto = "1");   // back to automatic: work every row out again
 recalc(); saveDraft();
-}));
+});
 $("#btnDraft").onclick = () => {
 const d = collect();
 if (!d.fields.name && !d.fields.staffNo && !d.fields.placeOfVisit && !d.totals.grandTotal){ toast("Nothing to save yet. Fill a few details first.", "err"); return; }
