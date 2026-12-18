@@ -135,6 +135,7 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
 .panel td button{padding:3px 8px;font-size:12px}
 .panel .note{color:#475467;font-size:12.5px;margin:6px 0}
 .hidden{display:none!important}
+@media screen{ input.warn,textarea.warn{box-shadow:inset 0 0 0 2px #d92d20!important;background:#fef3f2!important} .dwrap:has(> input.warn){box-shadow:inset 0 0 0 2px #d92d20} }
 #userBillsBar{max-width:210mm;margin:10px auto 0;background:#eef4ff;border:1px solid #c9d8f2;border-radius:8px;padding:8px 12px;font:14px system-ui,sans-serif;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #userBillsBar button{padding:4px 10px;border:1px solid #1e3a5f;border-radius:6px;background:#fff;color:#1e3a5f;cursor:pointer}
 /* one look for every box in the Users and Saved Bills tabs: same height, white, same border */
@@ -693,11 +694,58 @@ function saveDraft(){ if (VIEW_ID) return; try{ localStorage.setItem(DRAFT_KEY, 
 function loadDraft(){ try{ return JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); }catch(_){ return null; } }
 
 
+/* Common mistakes, checked before "Save to Sheet". Only warns; the user can still save. */
+function checkBill(){
+$$(".warn").forEach(e => e.classList.remove("warn"));
+const out = [], mark = el => el && el.classList.add("warn");
+const at = (d, t) => d ? new Date(d + "T" + (t || "00:00")).getTime() : null;
+// compare times only when both times are filled; otherwise compare the dates alone
+const pair = (tr, dd, dt, ad, atm) => { const bothT = g(tr,dt).value && g(tr,atm).value;
+return [at(g(tr,dd).value, bothT ? g(tr,dt).value : ""), at(g(tr,ad).value, bothT ? g(tr,atm).value : "")]; };
+const label = (k, i) => ({ journey:"Journey", taxi:"Taxi", da:"DA", hotels:"Hotel invoice" })[k] + " row " + (i + 1);
+const rowsOf = k => isSkip(k === "hotels" ? "hotel" : k) ? [] : $$(ROWDEF[k].tbody + " tr");
+const g = (tr, f) => $(`[data-f="${f}"]`, tr);
+rowsOf("journey").forEach((tr, i) => {
+const [dep, arr] = pair(tr, "depDate", "depTime", "arrDate", "arrTime");
+const amt = num(g(tr,"amount").value), any = $$("input", tr).some(x => x.value.trim());
+if (dep && arr && arr < dep){ out.push(label("journey", i) + ": arrival is before departure."); mark(g(tr,"arrDate")); mark(g(tr,"arrTime")); }
+if (amt && !g(tr,"depDate").value){ out.push(label("journey", i) + ": amount without a departure date."); mark(g(tr,"depDate")); }
+if (any && !amt && (g(tr,"from").value || g(tr,"to").value)){ out.push(label("journey", i) + ": no amount."); mark(g(tr,"amount")); }
+});
+rowsOf("taxi").forEach((tr, i) => {
+const amt = num(g(tr,"amount").value);
+if (amt && !g(tr,"date").value){ out.push(label("taxi", i) + ": amount without a date."); mark(g(tr,"date")); }
+if (!amt && (g(tr,"from").value || g(tr,"to").value)){ out.push(label("taxi", i) + ": no amount."); mark(g(tr,"amount")); }
+});
+rowsOf("da").forEach((tr, i) => {
+const [dep, arr] = pair(tr, "depDate", "depTime", "arrDate", "arrTime");
+if (dep && arr && arr < dep){ out.push(label("da", i) + ": H.Q. arrival is before departure."); mark(g(tr,"arrDate")); mark(g(tr,"arrTime")); }
+if (dep && arr && arr >= dep){
+const span = (arr - dep) / 864e5, days = num($('[data-k="da1Days"]').value) + num($('[data-k="da2Days"]').value);
+if (i === 0 && days > Math.ceil(span) + 1){ out.push("DA: " + days + " days claimed, but the H.Q. absence is about " + span.toFixed(1) + " days."); mark($('[data-k="da1Days"]')); mark($('[data-k="da2Days"]')); }
+}
+if (num(g(tr,"amount").value) && !g(tr,"depDate").value){ out.push(label("da", i) + ": amount without a departure date."); mark(g(tr,"depDate")); }
+});
+rowsOf("hotels").forEach((tr, i) => {
+if (num(g(tr,"amount").value) && !g(tr,"invoice").value.trim()){ out.push(label("hotels", i) + ": amount without an invoice no."); mark(g(tr,"invoice")); }
+if (g(tr,"invoice").value.trim() && !num(g(tr,"amount").value)){ out.push(label("hotels", i) + ": invoice no. without an amount."); mark(g(tr,"amount")); }
+});
+if (!isSkip("other") && num($('[data-k="other"]').value) && !$('[data-k="otherDesc"]').value.trim()){ out.push("Other expense: amount without a description."); mark($('[data-k="otherDesc"]')); }
+if (!isSkip("deduction") && num($('[data-k="advAmt"]').value) && !$('[data-k="advDate"]').value){ out.push("T.A. advance: amount without the date it was drawn."); mark($('[data-k="advDate"]')); }
+return out;
+}
+// once warnings are shown, re-check as the user corrects them so the red marks go away by themselves
+let recheckT = null;
+const recheck = () => { if (!document.querySelector(".warn")) return; clearTimeout(recheckT); recheckT = setTimeout(checkBill, 250); };
+document.addEventListener("input", recheck); document.addEventListener("change", recheck);
+
 async function saveToSheet(){
 const data = collect(true);
 if (!data.fields.name || !data.fields.staffNo){ toast("Name and Staff No. are required.", "err"); return; }
 if (!data.totals.grandTotal){ toast("The bill has no amount. Enter at least one amount (journey, taxi, DA, hotel or other) before saving.", "err"); return; }
 if (!SCRIPT_URL){ toast("Google Sheet link is not set (SCRIPT_URL in index.html).", "err", 5000); return; }
+const probs = checkBill();
+if (probs.length && !confirm("Please check these before saving:\n\n• " + probs.join("\n• ") + "\n\nThe boxes are marked in red. Save anyway?")) return;
 storeBill(collect()); updateBillTab();
 const btn = $("#btnSave"); btn.disabled = true; btn.textContent = "Saving…";
 const body = JSON.stringify(data);
