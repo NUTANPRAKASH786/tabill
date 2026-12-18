@@ -669,7 +669,7 @@ else if (inp.dataset.rule === "1"){ inp.readOnly = false; inp.dataset.rule = "";
 }
 const info = $("#daRule");
 if (info) info.textContent = mode === "B"
-? "Both Ordinary and Specified: type the days at the top and the DA amount of each row in the Ordinary / Specified columns." + (el.total ? " By the rule the H.Q. absence gives " + el.total + " day(s) in all." : "")
+? "Both: type the Ordinary and Specified days at the top; days × rate is worked out." + (el.total ? " By the rule the H.Q. absence gives " + el.total + " day(s) in all; you have entered " + (num(d1.value) + num(d2.value)) + "." : "")
 : el.total ? "DA days by the rule (up to 12 h = ½ day, more than 12 h = 1 day): " + el.parts.join(", ") + " · Total " + el.total + " day(s)." : "";
 }
 const da1Days = num($('[data-k="da1Days"]').value), da1Rate = num($('[data-k="da1Rate"]').value);
@@ -684,8 +684,15 @@ if (r){ g("days").value = r.days; g("hours").value = r.hours; }
 }
 const rowHasTime = g("days").value || g("hours").value, mode = daMode();
 if (mode === "B"){
-// manual: keep what is in the cells, just stop treating earlier worked-out values as automatic
-["da1","da2"].forEach(f => { g(f).dataset.auto = ""; });
+// Both: the days typed at the top × the rates go into the first row (Ordinary and Specified columns);
+// any amount typed by hand in a cell is kept as it is
+if (idx === 0) for (const [f, d, rt] of [["da1", da1Days, da1Rate], ["da2", da2Days, da2Rate]]){
+const inp = g(f);
+if (inp.value && inp.dataset.auto !== "1") continue;
+const v = d && rt ? (d * rt).toFixed(2) : "";
+inp.value = v; inp.dataset.auto = v ? "1" : "";
+}
+else ["da1","da2"].forEach(f => { const inp = g(f); if (inp.dataset.auto === "1"){ inp.value = ""; inp.dataset.auto = ""; } });
 }
 else if (rowHasTime){
 const n = daRuleDays(g("days").value, g("hours").value), S = (g("type") || {}).value === "S";
@@ -834,6 +841,13 @@ if (!amt && (g(tr,"from").value || g(tr,"to").value)){ out.push(label("taxi", i)
 rowsOf("da").forEach((tr, i) => {
 const [dep, arr] = pair(tr, "depDate", "depTime", "arrDate", "arrTime");
 if (dep && arr && arr < dep){ out.push(label("da", i) + ": H.Q. arrival is before departure."); mark(g(tr,"arrDate")); mark(g(tr,"arrTime")); }
+if (i === 0){
+for (const [k, dk, lbl] of [["da1Rate","da1Days","Ordinary"], ["da2Rate","da2Days","Specified"]]){
+const rt = num($(`[data-k="${k}"]`).value), dd = num($(`[data-k="${dk}"]`).value);
+if (rt && rt < 50){ out.push("DA: the " + lbl + " rate Rs. " + rt + " per day looks wrong (is it the days?)."); mark($(`[data-k="${k}"]`)); }
+if (dd && !rt){ out.push("DA: " + lbl + " days given but no rate per day."); mark($(`[data-k="${k}"]`)); }
+}
+}
 if (i === 0 && daMode() === "B"){
 const el = daEligible(), days = num($('[data-k="da1Days"]').value) + num($('[data-k="da2Days"]').value);
 if (el.total && days > el.total){ out.push("DA: " + days + " days claimed, but by the rule the H.Q. absence gives " + el.total + " day(s)."); mark($('[data-k="da1Days"]')); mark($('[data-k="da2Days"]')); }
@@ -1292,7 +1306,10 @@ window.addEventListener("afterprint", () => { if (titleBeforePrint){ document.ti
 $("#btnNew").onclick = newBill;
 $("#daBoth").addEventListener("input", e => {   // runs before the page-wide input handler that recalculates
 $('[data-k="daMode"]').value = e.target.checked ? "B" : "";
-if (e.target.checked) toast("Both: type the DA days and amounts by hand. The row ticks are off.", "ok", 4000);
+if (e.target.checked){
+$$('#tDA [data-f="da1"], #tDA [data-f="da2"]').forEach(i => { if (i.dataset.auto === "1") i.value = ""; });
+toast("Both: type the Ordinary and Specified days at the top; days × rate is worked out. The row ticks are off.", "ok", 5000);
+}
 else $$('#tDA [data-f="da1"], #tDA [data-f="da2"]').forEach(i => i.dataset.auto = "1");   // back to automatic: work every row out again
 recalc(); saveDraft();
 });
