@@ -153,6 +153,10 @@ background:#fff;color:#101828;font:14px system-ui,-apple-system,"Segoe UI",Robot
 .bfilters .dwrap > input{height:38px}
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
+#uTable td.uacts{width:1%;white-space:nowrap}
+#uTable td.uacts .acts{flex-wrap:nowrap}
+#uTable td.uacts button{width:84px;justify-content:center;text-align:center}
+.panel button.ulink{border:0;background:none;padding:0;color:var(--navy);font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left;font:inherit;font-weight:600}
 #bReport{margin:0 0 10px;font-size:13px} #bReport summary{cursor:pointer;color:var(--navy);font-weight:600;margin-bottom:6px}
 #bMonth{width:auto;min-width:300px} #bMonth td.r{text-align:right}
 #draftBar{position:sticky;bottom:0;z-index:15;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;
@@ -227,7 +231,7 @@ textarea{resize:none}
 </div>
 <p class="note">With the sync key, users and saved bills are kept in the Google Sheet and show on every phone and browser. Without it they stay only on this device.</p>
 </div>
-<p class="note">Save an employee's basic details once. Choose the employee from "Select user" at the top, and these details will fill the bill form automatically.</p>
+<p class="note">Save an employee's basic details once. <b>Tap a name</b> below (or choose it in "Select user" at the top) to fill the bill form with those details.</p>
 <table id="uTable"><thead><tr><th>Name</th><th>Designation</th><th>Staff No.</th><th>HQ</th><th>Basic Pay</th><th></th></tr></thead><tbody></tbody></table>
 <p class="note" id="uEmpty">No users saved yet.</p>
 <h3 id="uFormTitle" style="margin:14px 0 4px">Add a user</h3>
@@ -794,8 +798,12 @@ const tb = $("#uTable tbody"); tb.innerHTML = "";
 list.forEach(u => {
 const tr = tb.insertRow();
 for (const k of ["name","designation","staffNo","hq","basicPay"]) tr.insertCell().textContent = u[k] || "";
-const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-u="use">Use</button><button data-u="edit">Edit</button><button class="danger" data-u="del">Delete</button></div>';
-c.querySelector('[data-u="use"]').onclick = () => { applyUser(u.id); showTab("bill"); };
+const c = tr.insertCell(); c.className = "uacts"; c.innerHTML = '<div class="acts"><button data-u="edit">✏️ Edit</button><button class="danger" data-u="del">🗑️ Delete</button></div>';
+// tapping the name fills the bill form with this user and opens it
+const nm = tr.cells[0], link = document.createElement("button");
+link.type = "button"; link.className = "ulink"; link.title = "Fill the bill form with " + u.name; link.textContent = u.name;
+link.onclick = () => { applyUser(u.id); showTab("bill"); };
+nm.textContent = ""; nm.appendChild(link);
 c.querySelector('[data-u="edit"]').onclick = () => editUser(u);
 c.querySelector('[data-u="del"]').onclick = () => {
 if (!confirm("Delete user \"" + userLabel(u) + "\"?" + (syncKey() ? "\nIt will be removed on every device." : ""))) return;
