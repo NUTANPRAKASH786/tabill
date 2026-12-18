@@ -25,7 +25,7 @@ padding:7px 14px;border-radius:6px;cursor:pointer}
 .bar button.primary{background:var(--gold);color:var(--navy);font-weight:700}
 .bar button:hover{filter:brightness(1.12)}
 .bar button:disabled{opacity:.6;cursor:wait}
-#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:30;
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:30;
 background:#222;color:#fff;padding:10px 16px;border-radius:8px;font-family:system-ui,sans-serif;
 font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;text-align:center}
 #toast.show{opacity:1} #toast.ok{background:var(--ok)} #toast.err{background:var(--err)}
@@ -142,6 +142,10 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
 .bfilters input,.bfilters select{width:100%;box-sizing:border-box;padding:7px;border:1px solid #c5cbd6;border-radius:6px;font-size:14px}
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
+#draftBar{position:sticky;bottom:0;z-index:15;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;
+background:#1e3a5f;color:#fff;padding:8px 12px;font:14px system-ui,sans-serif;box-shadow:0 -2px 6px rgba(0,0,0,.2)}
+#draftBar button{font:inherit;font-weight:700;border:0;background:#FFB800;color:#1e3a5f;padding:7px 16px;border-radius:6px;cursor:pointer}
+.dtag{display:inline-block;background:#fff3cd;color:#5c4400;border-radius:10px;padding:0 7px;font-size:12px;font-weight:600;margin-right:4px}
 #syncBox{background:#f4f8ff;border:1px solid #c9d8f2;border-radius:8px;padding:8px 10px;margin:6px 0 10px}
 #syncBox .syncrow{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 #syncBox input{flex:1 1 140px;padding:7px;border:1px solid #c5cbd6;border-radius:6px;font-size:14px}
@@ -433,6 +437,10 @@ Allowed to travel by road in the interest of company's work and to time.</div>
 <div class="right">Accountant / Supdt. Accts. / Finance Officer</div>
 </div>
 </section>
+</div>
+<div id="draftBar" class="noprint vm-hide">
+<span id="draftInfo">Your entries are kept on this device as you type.</span>
+<button id="btnDraft" title="Keep this unfinished bill in Saved Bills to finish later">📝 Save draft</button>
 </div>
 
 <script>
@@ -764,6 +772,7 @@ function showTab(t){
 $("#usersPanel").classList.toggle("hidden", t !== "users");
 $("#billsPanel").classList.toggle("hidden", t !== "bills");
 $("#billView").classList.toggle("hidden", t !== "bill");
+$("#draftBar").classList.toggle("hidden", t !== "bill");
 $("#userBillsBar").classList.toggle("hidden", t !== "bill" || !$("#userBillsText").textContent);
 $("#tabUsers").classList.toggle("active", t === "users");
 $("#tabBills").classList.toggle("active", t === "bills");
@@ -855,7 +864,9 @@ const tr = tb.insertRow();
 tr.insertCell().textContent = d.first === d.last ? dmy(d.first) : dmy(d.first) + " to " + dmy(d.last);
 for (const v of [f.name, f.placeOfVisit, f.purpose, f.billNo]) tr.insertCell().textContent = v || "";
 const c1 = tr.insertCell(); c1.className = "r"; c1.textContent = fmt(tot);
-tr.insertCell().textContent = b.savedAt ? new Date(b.savedAt).toLocaleDateString("en-IN") : "";
+const sc = tr.insertCell();
+if (b.status === "draft"){ const tg = document.createElement("span"); tg.className = "dtag"; tg.textContent = "Draft"; sc.appendChild(tg); }
+sc.appendChild(document.createTextNode(b.savedAt ? new Date(b.savedAt).toLocaleDateString("en-IN") : ""));
 const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-b="view">👁 View</button><button data-b="edit">✏️ Edit</button><button class="danger" data-b="del">Delete</button></div>';
 c.querySelector('[data-b="view"]').onclick = () => window.open(location.pathname + "?view=" + encodeURIComponent(b.billId), "_blank");
 c.querySelector('[data-b="edit"]').onclick = () => openBill(b.billId);
@@ -1016,6 +1027,16 @@ if (i.matches && i.matches('td input[type=date], td input[type=time]') && i.show
 $("#btnSave").onclick = saveToSheet;
 $("#btnPrint").onclick = () => { recalc(); fitPages(); window.print(); };
 $("#btnNew").onclick = newBill;
+$("#btnDraft").onclick = () => {
+const d = collect();
+if (!d.fields.name && !d.fields.staffNo && !d.fields.placeOfVisit && !d.totals.grandTotal){ toast("Nothing to save yet. Fill a few details first.", "err"); return; }
+const saved = loadBills().find(b => b.billId === d.billId);
+if (saved && saved.status !== "draft" && !confirm("This bill was already saved to the Google Sheet.\nKeep these changes as a draft? (The Sheet keeps the last saved version until you press Save to Sheet again.)")) return;
+d.status = "draft"; storeBill(d); saveDraft(); updateUserBillsBar();
+$("#draftInfo").textContent = "Draft saved " + new Date().toLocaleTimeString("en-IN", { hour:"2-digit", minute:"2-digit" }) + ". Open it any time from Saved Bills.";
+toast("Draft saved ✔ Find it in Saved Bills to continue.", "ok", 4000);
+syncSoon();
+};
 $("#bNew").onclick = () => { showTab("bill"); newBill(); };
 function startViewMode(){
 const b = loadBills().find(x => x.billId === VIEW_ID);
