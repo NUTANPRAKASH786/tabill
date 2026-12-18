@@ -151,7 +151,7 @@ textarea{resize:none}
 <button class="tab active" id="tabBill" title="Bill form">📄 Bill</button>
 <button class="tab" id="tabUsers" title="Users jodein / badlein">👤 Users</button>
 <select id="userSelect" title="User chunein — basic details apne aap bhar jayengi"><option value="">— Select user —</option></select>
-<button class="primary" id="btnSave" title="Google Sheet mein save karein">💾 Save to Sheet</button>
+<button class="primary" id="btnSave" title="Save to Google Sheet">💾 Save to Sheet</button>
 <button id="btnPrint" title="Print ya PDF">🖨️ Print / PDF</button>
 <button id="btnNew" title="Naya bill (form clear)">🧹 New / Clear</button>
 </div>
@@ -159,8 +159,8 @@ textarea{resize:none}
 
 <section class="panel hidden" id="usersPanel">
 <h2>👤 Users</h2>
-<p class="note">Yahan employee ki basic details ek baar save karein. Bill form ke upar "Select user" se chunne par ye details apne aap bhar jayengi.
-Data sirf isi browser/phone mein save hota hai (kisi server par nahi). Doosre device ke liye "Export" / "Import" use karein.</p>
+<p class="note">Save an employee's basic details here once. Choose the employee from "Select user" at the top, and these details will fill the bill form automatically.
+This list is saved only in this browser/phone, not on any server. To use it on another device, use "Export" and "Import".</p>
 <input type="hidden" id="uId">
 <div class="grid">
 <label>Name *<input id="u_name" autocomplete="off"></label>
@@ -175,11 +175,11 @@ Data sirf isi browser/phone mein save hota hai (kisi server par nahi). Doosre de
 </div>
 <div class="acts">
 <button class="primary" id="uSave">💾 Save user</button>
-<button id="uFromForm" title="Bill form mein bhari details yahan le aayein">⬇️ Bill form se bharein</button>
+<button id="uFromForm" title="Copy the details already typed in the bill form">⬇️ Copy from bill form</button>
 <button id="uClear">🧹 Clear</button>
 </div>
 <table id="uTable"><thead><tr><th>Name</th><th>Designation</th><th>Staff No.</th><th>HQ</th><th>Basic Pay</th><th></th></tr></thead><tbody></tbody></table>
-<p class="note" id="uEmpty">Abhi koi user save nahi hai.</p>
+<p class="note" id="uEmpty">No users saved yet.</p>
 <div class="acts">
 <button id="uExport">⬆️ Export (backup file)</button>
 <button id="uImportBtn">⬇️ Import</button>
@@ -259,7 +259,7 @@ Data sirf isi browser/phone mein save hota hai (kisi server par nahi). Doosre de
 <tfoot><tr><td colspan="8" class="r">Total</td><td><input readonly class="num" data-out="daTotal"></td><td class="del"></td></tr></tfoot>
 </table>
 <div class="rowctl"><button data-add="da">+ Row</button></div>
-<p class="hint noprint">Tip: Days/Rate bharne par DA column apne aap calculate hoga (pehli row mein). Dep/Arr date-time se Days/Hours bhi apne aap aate hain.</p>
+<p class="hint noprint">Tip: Enter Days and Rate to calculate the DA columns automatically (in the first row). Days and Hours are also calculated from the departure and arrival date and time.</p>
 </div>
 
 <table style="margin-top:4mm;border:0">
@@ -290,7 +290,7 @@ Data sirf isi browser/phone mein save hota hai (kisi server par nahi). Doosre de
 <!-- ======================= PAGE 2 ======================= -->
 <section class="page" id="p2">
 <h2 style="text-align:center;margin:2mm 0 4mm;font-size:12.5pt">:: CERTIFICATE ::</h2>
-<div class="skipbar noprint"><b>Jo hissa nahi bharna, uske aage "Skip" tick karein</b> — wo hissa blank print hoga.</div>
+<div class="skipbar noprint"><b>Tick "Skip" next to any section you do not need</b> — that section will print blank.</div>
 <ol class="cert">
 <li>Certified that the expenditure shown in the bill has actually been incurred by me.</li>
 <li>Certified that staff car was not made available, for which journey has been made by me by other modes of transport.</li>
@@ -558,30 +558,30 @@ function loadDraft(){ try{ return JSON.parse(localStorage.getItem(DRAFT_KEY) || 
 
 async function saveToSheet(){
 const data = collect(true);
-if (!data.fields.name || !data.fields.staffNo){ toast("Name aur Staff No. zaroori hain.", "err"); return; }
-if (!data.totals.grandTotal){ toast("Bill mein koi amount nahi hai.", "err"); return; }
-if (!SCRIPT_URL){ toast("Google Sheet link set nahi hai (index.html mein SCRIPT_URL). README dekhein.", "err", 5000); return; }
+if (!data.fields.name || !data.fields.staffNo){ toast("Name and Staff No. are required.", "err"); return; }
+if (!data.totals.grandTotal){ toast("The bill has no amount. Enter at least one amount (journey, taxi, DA, hotel or other) before saving.", "err"); return; }
+if (!SCRIPT_URL){ toast("Google Sheet link is not set (SCRIPT_URL in index.html).", "err", 5000); return; }
 const btn = $("#btnSave"); btn.disabled = true; btn.textContent = "Saving…";
 const body = JSON.stringify(data);
 try{
 const res = await fetch(SCRIPT_URL, { method:"POST", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body });
 const j = await res.json();
-if (j.ok) toast(j.updated ? "Bill update ho gaya ✔ (" + j.billId + ")" : "Google Sheet mein save ho gaya ✔ (" + j.billId + ")", "ok");
+if (j.ok) toast(j.updated ? "Bill updated ✔ (" + j.billId + ")" : "Saved to Google Sheet ✔ (" + j.billId + ")", "ok");
 else throw new Error(j.error || "Unknown error");
 }catch(err){
-// CORS ki wajah se response na padh paye to bhi data chala jata hai — no-cors se dobara bhejo
+// If CORS blocks reading the reply, the data still reaches the script — resend with no-cors
 try{
 await fetch(SCRIPT_URL, { method:"POST", mode:"no-cors", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body });
-toast("Bhej diya. Sheet mein ek baar check kar lein.", "ok", 4500);
-}catch(e2){ toast("Save nahi hua: internet / Script URL check karein.", "err", 5000); }
+toast("Sent. Please check the Google Sheet once.", "ok", 4500);
+}catch(e2){ toast("Not saved. Check the internet connection or the Script URL.", "err", 5000); }
 }finally{ btn.disabled = false; btn.textContent = "💾 Save to Sheet"; }
 }
 
 function newBill(){
-if (!confirm("Naya bill shuru karein? Form ke saare entries clear ho jayengi.\n(Name, Designation, Staff No., HQ, Dept, Basic Pay, Area, Colliery rakh liye jayenge.)")) return;
+if (!confirm("Start a new bill? All entries in the form will be cleared.\n(Name, Designation, Staff No., HQ, Dept, Basic Pay, Area and Colliery will be kept.)")) return;
 const keep = ["name","designation","staffNo","hq","dept","basicPay","area","colliery","coDesignation"];
 const f = {}; keep.forEach(k => f[k] = $(`[data-k="${k}"]`).value);
-restore({ fields: f }); saveDraft(); toast("Naya bill ready.");
+restore({ fields: f }); saveDraft(); toast("New bill ready.");
 }
 
 
@@ -589,7 +589,7 @@ restore({ fields: f }); saveDraft(); toast("Naya bill ready.");
 const USERS_KEY = "tabill_users_v1";
 const UF = ["name","designation","staffNo","hq","dept","basicPay","area","colliery","coDesignation"];
 function loadUsers(){ try{ const u = JSON.parse(localStorage.getItem(USERS_KEY) || "[]"); return Array.isArray(u) ? u : []; }catch(_){ return []; } }
-function storeUsers(list){ try{ localStorage.setItem(USERS_KEY, JSON.stringify(list)); return true; }catch(_){ toast("Users save nahi hue (browser storage band hai?)", "err"); return false; } }
+function storeUsers(list){ try{ localStorage.setItem(USERS_KEY, JSON.stringify(list)); return true; }catch(_){ toast("Users could not be saved (browser storage may be blocked).", "err"); return false; } }
 const userLabel = u => u.name + (u.staffNo ? " (" + u.staffNo + ")" : "");
 
 function renderUsers(){
@@ -606,8 +606,8 @@ const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-u="use"
 c.querySelector('[data-u="use"]').onclick = () => { applyUser(u.id); showTab("bill"); };
 c.querySelector('[data-u="edit"]').onclick = () => editUser(u);
 c.querySelector('[data-u="del"]').onclick = () => {
-if (!confirm("User \"" + userLabel(u) + "\" hatayein?")) return;
-storeUsers(loadUsers().filter(x => x.id !== u.id)); renderUsers(); toast("User hata diya.");
+if (!confirm("Delete user \"" + userLabel(u) + "\"?")) return;
+storeUsers(loadUsers().filter(x => x.id !== u.id)); renderUsers(); toast("User deleted.");
 };
 });
 $("#uTable").classList.toggle("hidden", !list.length);
@@ -617,13 +617,13 @@ function editUser(u){ $("#uId").value = u ? u.id : ""; UF.forEach(k => $("#u_" +
 function saveUser(){
 const u = { id: $("#uId").value || ("U" + Date.now().toString(36)) };
 UF.forEach(k => u[k] = $("#u_" + k).value.trim());
-if (!u.name || !u.staffNo){ toast("Name aur Staff No. zaroori hain.", "err"); return; }
+if (!u.name || !u.staffNo){ toast("Name and Staff No. are required.", "err"); return; }
 const list = loadUsers();
 const dup = list.find(x => x.staffNo === u.staffNo && x.id !== u.id);
-if (dup){ toast("Ye Staff No. pehle se \"" + dup.name + "\" ke naam se hai.", "err", 4500); return; }
+if (dup){ toast("This Staff No. is already saved for \"" + dup.name + "\".", "err", 4500); return; }
 const i = list.findIndex(x => x.id === u.id);
 if (i >= 0) list[i] = u; else list.push(u);
-if (storeUsers(list)){ editUser(null); renderUsers(); toast(i >= 0 ? "User update ho gaya ✔" : "User save ho gaya ✔", "ok"); }
+if (storeUsers(list)){ editUser(null); renderUsers(); toast(i >= 0 ? "User updated ✔" : "User saved ✔", "ok"); }
 }
 function applyUser(id){
 const u = loadUsers().find(x => x.id === id);
@@ -631,7 +631,7 @@ if (!u) return;
 UF.forEach(k => { const inp = $(`[data-k="${k}"]`); if (inp) inp.value = u[k] || ""; });
 $("#userSelect").value = id;
 recalc(); saveDraft();
-toast(u.name + " ki details bhar di gayi ✔", "ok");
+toast("Details filled for " + u.name + " ✔", "ok");
 }
 function showTab(t){
 const users = t === "users";
@@ -667,8 +667,8 @@ UF.forEach(k => u[k] = String(r[k] ?? "").slice(0, 200));
 const i = list.findIndex(x => x.staffNo === u.staffNo);
 if (i >= 0){ u.id = list[i].id; list[i] = u; updated++; } else { list.push(u); added++; }
 }
-if (storeUsers(list)){ renderUsers(); toast(added + " naye, " + updated + " update hue ✔", "ok"); }
-}catch(_){ toast("Ye file sahi users backup nahi hai.", "err"); }
+if (storeUsers(list)){ renderUsers(); toast(added + " added, " + updated + " updated ✔", "ok"); }
+}catch(_){ toast("This file is not a valid users backup.", "err"); }
 };
 
 buildHotel();
