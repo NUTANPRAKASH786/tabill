@@ -55,6 +55,19 @@ input:focus,textarea:focus{background:var(--fill-focus);box-shadow:inset 0 0 0 1
 input[readonly]{background:#f3f4f6;font-weight:700}
 input.num{text-align:right}
 td > input{display:block;height:5.4mm}
+/* Dates show as dd/mm/yyyy: the real date box stays underneath (value kept as yyyy-mm-dd), its own text is hidden and a dd/mm/yyyy label is drawn on top */
+.dwrap{position:relative;display:block;width:100%;height:100%}
+td > .dwrap{height:5.4mm} td > .dwrap > input{display:block;height:100%}
+.flex > .dwrap{flex:1;width:auto;height:5.6mm}
+.bfilters .dwrap{height:auto}
+.dwrap > input[type=date]{color:transparent}
+.dwrap > input[type=date]::-webkit-datetime-edit{color:transparent}
+.dwrap > input[type=date]:focus{color:inherit}
+.dwrap > input[type=date]:focus::-webkit-datetime-edit{color:inherit}
+.dshow{position:absolute;inset:0;display:flex;align-items:center;padding:0 4px;pointer-events:none;white-space:nowrap;overflow:hidden;font:inherit;font-size:9.5pt;color:var(--ink)}
+.bfilters .dshow{font-size:14px;padding:0 8px}
+.dwrap > input:focus + .dshow{display:none}
+@media screen{ .dshow:empty::before{content:"dd/mm/yyyy";color:#98a2b3} }
 .u{display:inline-block;border-bottom:1px dotted #444;vertical-align:bottom;height:5.4mm}
 .u > input{height:100%;background:var(--fill)}
 .w10{width:10mm}.w16{width:16mm}.w22{width:22mm}.w28{width:28mm}.w34{width:34mm}.w40{width:40mm}
@@ -576,7 +589,20 @@ i.style.fontSize = "";
 let fs = parseFloat(getComputedStyle(i).fontSize);
 while (i.scrollWidth > i.clientWidth + 1 && fs > 7){ fs -= 0.5; i.style.fontSize = fs + "px"; }
 }
-function markEmpty(){ $$("input,textarea").forEach(i => { i.classList.toggle("is-empty", !i.value); if (i.value) fitText(i); else i.style.fontSize = ""; }); }
+function showDates(){
+$$('input[type="date"]').forEach(i => {
+if (!i.parentElement.classList.contains("dwrap")){
+const w = document.createElement("span"); w.className = "dwrap";
+i.parentElement.insertBefore(w, i); w.appendChild(i);
+const d = document.createElement("span"); d.className = "dshow"; w.appendChild(d);
+i.addEventListener("input", () => { d.textContent = isoToDmy(i.value); });
+i.addEventListener("change", () => { d.textContent = isoToDmy(i.value); });
+}
+i.nextElementSibling.textContent = isoToDmy(i.value);
+});
+}
+function isoToDmy(v){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ""); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; }
+function markEmpty(){ showDates(); $$("input,textarea").forEach(i => { i.classList.toggle("is-empty", !i.value); if (i.value) fitText(i); else i.style.fontSize = ""; }); }
 
 
 function collect(forSheet){
@@ -778,7 +804,7 @@ for (const k of ["journey","taxi","da"]) for (const r of (b[k] || [])) for (cons
 ds.sort();
 return { first: ds[0] || (b.savedAt || "").slice(0,10), last: ds[ds.length-1] || (b.savedAt || "").slice(0,10) };
 }
-const dmy = d => d ? d.split("-").reverse().join("-") : "";
+const dmy = d => isoToDmy(d);
 function billText(b){
 const f = b.fields || {}, parts = [f.placeOfVisit, f.purpose, f.billNo, b.billId, f.name, f.staffNo];
 for (const r of (b.journey || []).concat(b.taxi || [])) parts.push(r.from, r.to);
@@ -804,6 +830,7 @@ sel.innerHTML = '<option value="">All users</option>';
 sel.value = seen.has(cur) ? cur : "";
 }
 function renderBills(){
+showDates();
 renderBillUsers();
 const list = filteredBills(), tb = $("#bTable tbody"); tb.innerHTML = "";
 let sum = 0;
@@ -984,7 +1011,7 @@ restore(b);
 $$(".page input, .page textarea").forEach(i => { if (i.type === "checkbox" || i.type === "radio") i.disabled = true; else i.readOnly = true; });
 $$(".page select").forEach(i => i.disabled = true);
 const f = b.fields || {}, d = billDates(b);
-document.title = ["TA Bill", f.name, f.placeOfVisit, dmy(d.first)].filter(Boolean).join(" - ").replace(/[^\w .-]/g, "");
+document.title = ["TA Bill", f.name, f.placeOfVisit, dmy(d.first).replace(/\//g, "-")].filter(Boolean).join(" - ").replace(/[^\w .-]/g, "");
 $("#viewTag").textContent = "👁 Saved bill — " + (f.name || "") + ", " + (f.placeOfVisit || "") + " (read-only)";
 }
 $("#btnEditView").onclick = () => {
