@@ -142,6 +142,9 @@ body.viewmode .page input.is-empty{color:transparent!important}
 }
 
 
+/* used only for a moment to measure each page as it will print */
+body.measuring .rowctl,body.measuring .hint,body.measuring .del,body.measuring .noprint{display:none!important}
+body.measuring .page{height:auto!important;min-height:0!important;overflow:visible!important;zoom:1!important}
 @page{size:A4;margin:0}
 @media print{
 html,body{background:#fff}
@@ -845,7 +848,7 @@ const i = e.target;
 if (i.matches && i.matches('td input[type=date], td input[type=time]') && i.showPicker){ try{ i.showPicker(); }catch(_){} }
 });
 $("#btnSave").onclick = saveToSheet;
-$("#btnPrint").onclick = () => { recalc(); window.print(); };
+$("#btnPrint").onclick = () => { recalc(); fitPages(); window.print(); };
 $("#btnNew").onclick = newBill;
 $("#bNew").onclick = () => { showTab("bill"); newBill(); };
 function startViewMode(){
@@ -867,7 +870,28 @@ try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(b)); }catch(_){}
 location.href = location.pathname;
 };
 $("#btnCloseView").onclick = () => { window.close(); setTimeout(() => { location.href = location.pathname; }, 300); };
-window.addEventListener("beforeprint", markEmpty);
+/* Fit each page on one A4 sheet: if added rows make a page taller than A4, shrink it evenly */
+const A4_PX = 297 * 96 / 25.4;
+function fitPages(){
+markEmpty();
+const pages = $$("#billView .page");
+pages.forEach(pg => { pg.style.zoom = ""; pg.style.height = ""; pg.style.marginLeft = ""; pg.style.marginRight = ""; });
+document.body.classList.add("measuring");
+const hs = pages.map(pg => pg.scrollHeight);
+document.body.classList.remove("measuring");
+pages.forEach((pg, i) => {
+const f = Math.min(1, (A4_PX - 2) / hs[i]);
+if (f < 1){
+pg.style.zoom = f.toFixed(4);
+pg.style.height = (297 / f).toFixed(2) + "mm";
+pg.style.marginLeft = pg.style.marginRight = "auto";
+}
+pg.dataset.fit = f.toFixed(3);
+});
+}
+function unfitPages(){ $$("#billView .page").forEach(pg => { pg.style.zoom = ""; pg.style.height = ""; pg.style.marginLeft = ""; pg.style.marginRight = ""; }); }
+window.addEventListener("beforeprint", fitPages);
+window.addEventListener("afterprint", unfitPages);
 </script>
 </body>
 </html>
