@@ -154,10 +154,15 @@ background:#fff;color:#101828;font:14px system-ui,-apple-system,"Segoe UI",Robot
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
 .panel details.backup{margin:10px 0 4px;font-size:13px}
+.panel .acts.ubtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 12px}
+.panel .acts.ubtns button,.panel details.backup .acts button,#bExcel{height:40px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:14px}
+.panel details.backup .acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px}
+@media (max-width:600px){ .panel details.backup .acts{grid-template-columns:1fr 1fr} }
+#bExcel{min-width:200px}
 .panel details.backup summary{cursor:pointer;color:#475467;font-weight:600}
 #uTable td.r{text-align:right}
-.bar #syncChip{border-color:#7bd88f;font-size:12.5px;padding:5px 10px}
-.bar #syncChip.bad{border-color:#f97066;background:#7a271a}
+#syncChip{font-size:12.5px;opacity:.8;cursor:pointer;white-space:nowrap}
+#syncChip.bad{opacity:1;color:#fecdca;font-weight:600}
 #uTable td.uacts{width:1%;white-space:nowrap}
 #uTable td.uacts .acts{flex-wrap:nowrap}
 #uTable td.uacts button{width:84px;justify-content:center;text-align:center}
@@ -221,7 +226,6 @@ textarea{resize:none}
 <button class="vm-hide" id="btnNew" title="Start a new bill (clears the form)">➕ New bill</button>
 <button id="btnEditView" class="hidden" title="Load this bill into the bill form to change it">✏️ Edit this bill</button>
 <button id="btnCloseView" class="hidden" title="Close this tab">✖ Close</button>
-<button id="syncChip" class="hidden vm-hide" title="Google Sheet sync"></button>
 </div>
 <div id="toast"></div>
 
@@ -253,7 +257,7 @@ textarea{resize:none}
 <label>Colliery / Unit<input id="u_colliery" autocomplete="off"></label>
 <label>Controlling Officer Designation<input id="u_coDesignation" autocomplete="off"></label>
 </div>
-<div class="acts">
+<div class="acts ubtns">
 <button class="primary" id="uSave">💾 Save user</button>
 <button id="uFromForm" title="Copy the details already typed in the bill form">📋 Copy from bill form</button>
 <button id="uClear">🧹 Clear</button>
@@ -473,6 +477,7 @@ Allowed to travel by road in the interest of company's work and to time.</div>
 </div>
 <div id="draftBar" class="noprint vm-hide">
 <span id="draftInfo">Your entries are kept on this device as you type.</span>
+<span id="syncChip" class="hidden" role="button" tabindex="0" title="Google Sheet sync"></span>
 <button id="btnDraft" title="Keep this unfinished bill in Saved Bills to finish later">📝 Save draft</button>
 </div>
 
@@ -1091,8 +1096,8 @@ const el = $("#syncStatus"); el.textContent = msg; el.className = kind || "";
 // small sign in the top bar: ✅ synced, 🔄 syncing, ⚠️ problem (tap to sync again)
 const chip = $("#syncChip"); if (!chip) return;
 const on = !!syncKey();
-chip.textContent = kind === "err" ? "⚠️ Not synced" : /^Syncing|^Checking/.test(msg) ? "🔄 Syncing…" : "✅ Synced";
-chip.className = (on ? "" : "hidden ") + "vm-hide" + (kind === "err" ? " bad" : "");
+chip.textContent = kind === "err" ? "⚠️ Sheet not synced — tap to retry" : /^Syncing|^Checking/.test(msg) ? "☁️ Syncing…" : "☁️ Synced";
+chip.className = (on ? "" : "hidden") + (kind === "err" ? " bad" : "");
 chip.title = msg + " — tap to sync now";
 }
 function showSyncInfo(){
