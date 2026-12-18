@@ -153,6 +153,11 @@ background:#fff;color:#101828;font:14px system-ui,-apple-system,"Segoe UI",Robot
 .bfilters .dwrap > input{height:38px}
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
+.panel details.backup{margin:10px 0 4px;font-size:13px}
+.panel details.backup summary{cursor:pointer;color:#475467;font-weight:600}
+#uTable td.r{text-align:right}
+.bar #syncChip{border-color:#7bd88f;font-size:12.5px;padding:5px 10px}
+.bar #syncChip.bad{border-color:#f97066;background:#7a271a}
 #uTable td.uacts{width:1%;white-space:nowrap}
 #uTable td.uacts .acts{flex-wrap:nowrap}
 #uTable td.uacts button{width:84px;justify-content:center;text-align:center}
@@ -216,6 +221,7 @@ textarea{resize:none}
 <button class="vm-hide" id="btnNew" title="Start a new bill (clears the form)">➕ New bill</button>
 <button id="btnEditView" class="hidden" title="Load this bill into the bill form to change it">✏️ Edit this bill</button>
 <button id="btnCloseView" class="hidden" title="Close this tab">✖ Close</button>
+<button id="syncChip" class="hidden vm-hide" title="Google Sheet sync"></button>
 </div>
 <div id="toast"></div>
 
@@ -249,14 +255,17 @@ textarea{resize:none}
 </div>
 <div class="acts">
 <button class="primary" id="uSave">💾 Save user</button>
-<button id="uFromForm" title="Copy the details already typed in the bill form">⬇️ Copy from bill form</button>
+<button id="uFromForm" title="Copy the details already typed in the bill form">📋 Copy from bill form</button>
 <button id="uClear">🧹 Clear</button>
 </div>
+<details class="backup"><summary>🗄️ Backup (file)</summary>
+<p class="note">Only needed without Google Sheet sync: save the users to a file, or load them from one.</p>
 <div class="acts">
-<button id="uExport">⬆️ Export (backup file)</button>
-<button id="uImportBtn">⬇️ Import</button>
+<button id="uExport">⬆️ Export to file</button>
+<button id="uImportBtn">⬇️ Import from file</button>
 <input type="file" id="uImport" accept="application/json,.json" class="hidden">
 </div>
+</details>
 </section>
 
 <section class="panel hidden" id="billsPanel">
@@ -276,10 +285,15 @@ textarea{resize:none}
 <p class="note hidden" id="bEmpty">No saved bills match.</p>
 <div class="acts">
 <button id="bExcel" title="Download the bills shown above as a file that opens in Excel">📥 Download Excel</button>
-<button id="bExport">⬆️ Export bills (backup file)</button>
-<button id="bImportBtn">⬇️ Import bills</button>
+</div>
+<details class="backup"><summary>🗄️ Backup (file)</summary>
+<p class="note">Only needed without Google Sheet sync: save the bills to a file, or load them from one.</p>
+<div class="acts">
+<button id="bExport">⬆️ Export to file</button>
+<button id="bImportBtn">⬇️ Import from file</button>
 <input type="file" id="bImport" accept="application/json,.json" class="hidden">
 </div>
+</details>
 </section>
 <div id="userBillsBar" class="noprint hidden"><span id="userBillsText"></span><button id="userBillsBtn">View saved bills</button></div>
 <div class="wrap" id="billView">
@@ -739,6 +753,16 @@ if (num(g(tr,"amount").value) && !g(tr,"invoice").value.trim()){ out.push(label(
 if (g(tr,"invoice").value.trim() && !num(g(tr,"amount").value)){ out.push(label("hotels", i) + ": invoice no. without an amount."); mark(g(tr,"amount")); }
 });
 if (!isSkip("other") && num($('[data-k="other"]').value) && !$('[data-k="otherDesc"]').value.trim()){ out.push("Other expense: amount without a description."); mark($('[data-k="otherDesc"]')); }
+{
+const cur = collect(), cd = billDates(cur), staff = (cur.fields.staffNo || "").trim();
+const dated = b => ["journey","taxi","da"].some(k => (b[k] || []).some(r => r.depDate || r.arrDate || r.date));
+if (staff && dated(cur)) loadBills().forEach(o => {
+if (o.billId === cur.billId || o.status === "draft" || (o.fields || {}).staffNo !== staff || !dated(o)) return;
+const od = billDates(o);
+if (od.first && cd.first && od.first <= cd.last && cd.first <= od.last)
+out.push("Possible repeat: a saved bill of " + (o.fields.name || staff) + " already covers " + dmy(od.first) + (od.last !== od.first ? " to " + dmy(od.last) : "") + " (" + (o.fields.placeOfVisit || "no place") + ").");
+});
+}
 if (!isSkip("deduction") && num($('[data-k="advAmt"]').value) && !$('[data-k="advDate"]').value){ out.push("T.A. advance: amount without the date it was drawn."); mark($('[data-k="advDate"]')); }
 return out;
 }
@@ -797,7 +821,11 @@ sel.value = list.some(u => u.id === cur) ? cur : (match ? match.id : "");
 const tb = $("#uTable tbody"); tb.innerHTML = "";
 list.forEach(u => {
 const tr = tb.insertRow();
-for (const k of ["name","designation","staffNo","hq","basicPay"]) tr.insertCell().textContent = u[k] || "";
+for (const k of ["name","designation","staffNo","hq","basicPay"]){
+const c0 = tr.insertCell(), v = u[k] || "";
+c0.textContent = k === "basicPay" && num(v) ? fmt(num(v)) : v;
+if (k === "basicPay") c0.className = "r";
+}
 const c = tr.insertCell(); c.className = "uacts"; c.innerHTML = '<div class="acts"><button data-u="edit">✏️ Edit</button><button class="danger" data-u="del">🗑️ Delete</button></div>';
 // tapping the name fills the bill form with this user and opens it
 const nm = tr.cells[0], link = document.createElement("button");
@@ -1058,7 +1086,15 @@ let j; try{ j = await res.json(); }catch(_){ throw new Error("The Google Sheet s
 if (!j || !j.ok) throw new Error((j && j.error) || "Sync failed.");
 return j;
 }
-function setSyncStatus(msg, kind){ const el = $("#syncStatus"); el.textContent = msg; el.className = kind || ""; }
+function setSyncStatus(msg, kind){
+const el = $("#syncStatus"); el.textContent = msg; el.className = kind || "";
+// small sign in the top bar: ✅ synced, 🔄 syncing, ⚠️ problem (tap to sync again)
+const chip = $("#syncChip"); if (!chip) return;
+const on = !!syncKey();
+chip.textContent = kind === "err" ? "⚠️ Not synced" : /^Syncing|^Checking/.test(msg) ? "🔄 Syncing…" : "✅ Synced";
+chip.className = (on ? "" : "hidden ") + "vm-hide" + (kind === "err" ? " bad" : "");
+chip.title = msg + " — tap to sync now";
+}
 function showSyncInfo(){
 const k = !!syncKey();
 $("#syncKeyInp").classList.toggle("hidden", k); $("#syncKeySave").classList.toggle("hidden", k);
@@ -1123,6 +1159,7 @@ catch(err){ try{ localStorage.removeItem(SYNC_KEY_LS); }catch(_){} setSyncStatus
 $("#syncKeyInp").value = ""; showSyncInfo(); syncNow(true);
 };
 $("#syncNowBtn").onclick = () => syncNow(true);
+$("#syncChip").onclick = () => syncNow(true);
 $("#syncKeyForget").onclick = () => {
 if (!confirm("Remove the sync key from this device?\nUsers and bills stay on this device and in the Google Sheet; this device just stops syncing.")) return;
 try{ localStorage.removeItem(SYNC_KEY_LS); localStorage.removeItem(SYNC_AT_LS); }catch(_){}
@@ -1148,6 +1185,17 @@ if (i.matches && i.matches('td input[type=date], td input[type=time]') && i.show
 });
 $("#btnSave").onclick = saveToSheet;
 $("#btnPrint").onclick = () => { recalc(); fitPages(); window.print(); };
+/* PDF file name: "TA Bill - Name - Place - dd-mm-yyyy" */
+let titleBeforePrint = null;
+function setPrintTitle(){
+if (VIEW_ID) return;
+const c = collect(), f = c.fields, d = billDates(c);
+titleBeforePrint = document.title;
+const t = ["TA Bill", f.name, f.placeOfVisit, dmy(d.first).replace(/\//g, "-")].filter(Boolean).join(" - ").replace(/[^\w .()-]/g, "").trim();
+if (t !== "TA Bill") document.title = t;
+}
+window.addEventListener("beforeprint", setPrintTitle);
+window.addEventListener("afterprint", () => { if (titleBeforePrint){ document.title = titleBeforePrint; titleBeforePrint = null; } });
 $("#btnNew").onclick = newBill;
 $("#btnDraft").onclick = () => {
 const d = collect();
