@@ -128,6 +128,13 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px}
 .bfilters input,.bfilters select{width:100%;box-sizing:border-box;padding:7px;border:1px solid #c5cbd6;border-radius:6px;font-size:14px}
 #bTable td.r{text-align:right}
 #bSummary{font-size:13px;color:#445;margin:6px 0}
+#viewTag{background:#fff3cd;color:#5c4400;border-radius:6px;padding:5px 10px;font-weight:600}
+body.viewmode .vm-hide,body.viewmode .rowctl,body.viewmode .del,body.viewmode .skipbar,body.viewmode .hint,body.viewmode #userBillsBar{display:none!important}
+body.viewmode .page input,body.viewmode .page textarea{background:transparent!important}
+body.viewmode .page input.is-empty{color:transparent!important}
+#bTable td .acts{flex-wrap:nowrap}
+#bTable td button{white-space:nowrap}
+.bhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 
 @media screen and (max-width:820px){
 .page{transform-origin:top left}
@@ -155,13 +162,16 @@ textarea{resize:none}
 
 <div class="bar">
 <span class="title">T.A. Final Bill – Annexure IV</span>
-<button class="tab active" id="tabBill" title="Bill form">📄 Bill</button>
-<button class="tab" id="tabUsers" title="Add or edit users">👤 Users</button>
-<button class="tab" id="tabBills" title="Saved bills on this device">🗂️ Bills</button>
-<select id="userSelect" title="Choose a user to fill the basic details automatically"><option value="">— Select user —</option></select>
-<button class="primary" id="btnSave" title="Save to Google Sheet">💾 Save to Sheet</button>
+<span id="viewTag" class="hidden">👁 Saved bill (read-only)</span>
+<button class="tab active vm-hide" id="tabBill" title="Bill form">📄 Bill</button>
+<button class="tab vm-hide" id="tabUsers" title="Add or edit users">👤 Users</button>
+<button class="tab vm-hide" id="tabBills" title="Saved bills on this device">🗂️ Bills</button>
+<select class="vm-hide" id="userSelect" title="Choose a user to fill the basic details automatically"><option value="">— Select user —</option></select>
+<button class="primary vm-hide" id="btnSave" title="Save to Google Sheet">💾 Save to Sheet</button>
 <button id="btnPrint" title="Print or save as PDF">🖨️ Print / PDF</button>
-<button id="btnNew" title="New bill (clears the form)">🧹 New / Clear</button>
+<button class="vm-hide" id="btnNew" title="Start a new bill (clears the form)">➕ New bill</button>
+<button id="btnEditView" class="hidden" title="Load this bill into the bill form to change it">✏️ Edit this bill</button>
+<button id="btnCloseView" class="hidden" title="Close this tab">✖ Close</button>
 </div>
 <div id="toast"></div>
 
@@ -196,8 +206,8 @@ This list is saved only in this browser/phone, not on any server. To use it on a
 </section>
 
 <section class="panel hidden" id="billsPanel">
-<h2 style="margin:0 0 6px">🗂️ Saved bills</h2>
-<p class="note">Every bill you save with "Save to Sheet" is also kept here, on this device. Open a bill to see it again, print it, or change and save it again (the same Bill ID is updated in the Google Sheet).</p>
+<div class="bhead"><h2 style="margin:0 0 6px">🗂️ Saved bills</h2><button id="bNew" class="primary">➕ New bill</button></div>
+<p class="note">Every bill you save with "Save to Sheet" is also kept here, on this device. "View" opens the bill in a new tab to read or print it, and your current form stays as it is. "Edit" loads it into the bill form; save it again to update the same Bill ID in the Google Sheet.</p>
 <div class="bfilters">
 <div><label for="bUser">User</label><select id="bUser"><option value="">All users</option></select></div>
 <div><label for="bText">Search (place, purpose, from/to, bill no.)</label><input id="bText" type="search" placeholder="e.g. Bilaspur"></div>
@@ -394,6 +404,7 @@ const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 const num = v => { const n = parseFloat(String(v||"").replace(/[, ]/g,"")); return isFinite(n) ? n : 0; };
 const fmt = n => n ? n.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}) : "";
 const DRAFT_KEY = "tabill_annex4_draft_v1";
+const VIEW_ID = new URLSearchParams(location.search).get("view");
 const isSkip = sec => { const c = document.querySelector(`[data-skip="${sec}"]`); return !!(c && c.checked); };
 const skipList = () => $$("[data-skip]").filter(c => c.checked).map(c => c.dataset.skip);
 function applySkip(){
@@ -581,7 +592,7 @@ recalc();
 }
 
 /* draft autosave in this browser */
-function saveDraft(){ try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(collect())); }catch(_){} }
+function saveDraft(){ if (VIEW_ID) return; try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(collect())); }catch(_){} }
 function loadDraft(){ try{ return JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); }catch(_){ return null; } }
 
 
@@ -759,8 +770,9 @@ tr.insertCell().textContent = d.first === d.last ? dmy(d.first) : dmy(d.first) +
 for (const v of [f.name, f.placeOfVisit, f.purpose, f.billNo]) tr.insertCell().textContent = v || "";
 const c1 = tr.insertCell(); c1.className = "r"; c1.textContent = fmt(tot);
 tr.insertCell().textContent = b.savedAt ? new Date(b.savedAt).toLocaleDateString("en-IN") : "";
-const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-b="open">Open</button><button class="danger" data-b="del">Delete</button></div>';
-c.querySelector('[data-b="open"]').onclick = () => openBill(b.billId);
+const c = tr.insertCell(); c.innerHTML = '<div class="acts"><button data-b="view">👁 View</button><button data-b="edit">✏️ Edit</button><button class="danger" data-b="del">Delete</button></div>';
+c.querySelector('[data-b="view"]').onclick = () => window.open(location.pathname + "?view=" + encodeURIComponent(b.billId), "_blank");
+c.querySelector('[data-b="edit"]').onclick = () => openBill(b.billId);
 c.querySelector('[data-b="del"]').onclick = () => {
 if (!confirm("Delete this saved bill from this device?\n(" + (f.name || "") + ", " + (f.placeOfVisit || "") + ", " + dmy(d.first) + ")\nIt stays in the Google Sheet.")) return;
 storeBills(loadBills().filter(x => x.billId !== b.billId)); renderBills(); updateUserBillsBar(); toast("Saved bill deleted from this device.");
@@ -773,9 +785,17 @@ $("#bEmpty").classList.toggle("hidden", !!list.length);
 function openBill(id){
 const b = loadBills().find(x => x.billId === id);
 if (!b) return;
-if (!confirm("Open this bill? The current form will be replaced.")) return;
+if (formHasUnsavedWork() && !confirm("The bill form has entries that are not saved.\nReplace them with this saved bill?")) return;
 restore(b); saveDraft(); updateUserBillsBar(); showTab("bill");
 toast("Bill opened (" + id + "). Save again to update it in the Google Sheet.", "ok", 4500);
+}
+function formHasUnsavedWork(){
+const cur = collect(), saved = loadBills().find(x => x.billId === cur.billId);
+const hasData = cur.totals.grandTotal || ["placeOfVisit","purpose","billNo"].some(k => cur.fields[k]);
+if (!hasData) return false;
+if (!saved) return true;
+const strip = d => JSON.stringify({ f: d.fields, s: d.skip, j: d.journey, t: d.taxi, a: d.da });
+return strip(saved) !== strip(cur);
 }
 function updateUserBillsBar(){
 const staff = $('[data-k="staffNo"]').value.trim(), name = $('[data-k="name"]').value.trim();
@@ -807,9 +827,7 @@ if (i >= 0){ list[i] = b; updated++; } else { list.push(b); added++; }
 if (storeBills(list)){ renderBills(); updateUserBillsBar(); toast(added + " added, " + updated + " updated ✔", "ok"); }
 }catch(_){ toast("This file is not a valid bills backup.", "err"); }
 };
-restore(loadDraft());
-renderUsers();
-updateUserBillsBar();
+if (VIEW_ID) startViewMode(); else { restore(loadDraft()); renderUsers(); updateUserBillsBar(); }
 $('[data-k="staffNo"]').addEventListener("change", updateUserBillsBar);
 document.addEventListener("change", e => {
 if (e.target.matches("[data-skip]")){ applySkip(); recalc(); saveDraft(); }
@@ -829,6 +847,26 @@ if (i.matches && i.matches('td input[type=date], td input[type=time]') && i.show
 $("#btnSave").onclick = saveToSheet;
 $("#btnPrint").onclick = () => { recalc(); window.print(); };
 $("#btnNew").onclick = newBill;
+$("#bNew").onclick = () => { showTab("bill"); newBill(); };
+function startViewMode(){
+const b = loadBills().find(x => x.billId === VIEW_ID);
+document.body.classList.add("viewmode");
+$("#viewTag").classList.remove("hidden"); $("#btnEditView").classList.remove("hidden"); $("#btnCloseView").classList.remove("hidden");
+if (!b){ restore(null); $("#viewTag").textContent = "Saved bill not found on this device"; $("#btnEditView").classList.add("hidden"); return; }
+restore(b);
+$$(".page input, .page textarea").forEach(i => { if (i.type === "checkbox" || i.type === "radio") i.disabled = true; else i.readOnly = true; });
+$$(".page select").forEach(i => i.disabled = true);
+const f = b.fields || {}, d = billDates(b);
+document.title = ["TA Bill", f.name, f.placeOfVisit, dmy(d.first)].filter(Boolean).join(" - ").replace(/[^\w .-]/g, "");
+$("#viewTag").textContent = "👁 Saved bill — " + (f.name || "") + ", " + (f.placeOfVisit || "") + " (read-only)";
+}
+$("#btnEditView").onclick = () => {
+if (!confirm("Load this bill into the bill form to change it?\nAny entries in the form that are not saved will be replaced.")) return;
+const b = loadBills().find(x => x.billId === VIEW_ID);
+try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(b)); }catch(_){}
+location.href = location.pathname;
+};
+$("#btnCloseView").onclick = () => { window.close(); setTimeout(() => { location.href = location.pathname; }, 300); };
 window.addEventListener("beforeprint", markEmpty);
 </script>
 </body>
