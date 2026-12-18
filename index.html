@@ -337,7 +337,15 @@ textarea{resize:none}
 <table style="margin-top:4mm;border:0">
 <colgroup><col style="width:62%"><col style="width:38%"></colgroup>
 <tr data-sec="hotel"><td style="border:0;font-weight:700;padding:1.2mm 2mm">4.&nbsp; Hotel Bill paid :</td>
-<td style="border:0"><div class="flex">Rs. <span class="u grow"><input data-k="hotel" class="num" inputmode="decimal"></span></div></td></tr>
+<td style="border:0"><div class="flex">Rs. <span class="u grow"><input data-k="hotel" class="num" readonly title="Total of the hotel invoices below"></span></div></td></tr>
+<tr data-sec="hotel"><td colspan="2" style="border:0;padding:0 0 1.5mm 8mm">
+<table id="tHotelBills" style="width:70%">
+<colgroup><col style="width:12%"><col style="width:53%"><col style="width:35%"><col style="width:0"></colgroup>
+<thead><tr><th>S.No.</th><th>Hotel Invoice No.</th><th>Amount (Rs.)</th><th class="del"></th></tr></thead>
+<tbody></tbody>
+</table>
+<div class="rowctl" style="width:70%"><button data-add="hotels">+ Hotel invoice</button></div>
+</td></tr>
 <tr data-sec="other"><td style="border:0;padding:1.2mm 2mm"><div class="flex"><b>5.&nbsp; And other expense claimed :</b> <span class="u grow"><input data-k="otherDesc"></span></div></td>
 <td style="border:0"><div class="flex">Rs. <span class="u grow"><input data-k="other" class="num" inputmode="decimal"></span></div></td></tr>
 </table>
@@ -486,7 +494,9 @@ taxi: { tbody:"#tTaxi tbody", min:2, cols:[
 ["date","date"],["from"],["to"],["km","num"],["remarks"],["amount","num"] ]},
 da: { tbody:"#tDA tbody", min:2, cols:[
 ["depDate","date"],["depTime","time"],["arrDate","date"],["arrTime","time"],["days","num"],["hours"],
-["da1","num"],["da2","num"],["amount","num","ro"] ]}
+["da1","num"],["da2","num"],["amount","num","ro"] ]},
+hotels: { tbody:"#tHotelBills tbody", min:1, cols:[
+["sno","num","ro"],["invoice"],["amount","num"] ]}
 };
 
 function addRow(kind, values={}){
@@ -567,7 +577,10 @@ g("amount").value = amt ? amt.toFixed(2) : "";
 
 const sum = kind => isSkip(kind) ? 0 : rowsData(kind).reduce((s,r) => s + num(r.amount), 0);
 const jT = sum("journey"), tT = sum("taxi"), dT = sum("da");
-const hotel = isSkip("hotel") ? 0 : num($('[data-k="hotel"]').value), other = isSkip("other") ? 0 : num($('[data-k="other"]').value);
+$$("#tHotelBills tbody tr").forEach((tr, i) => { $('[data-f="sno"]', tr).value = i + 1; });
+const hotelSum = rowsData("hotels").reduce((s,r) => s + num(r.amount), 0);
+$('[data-k="hotel"]').value = hotelSum ? hotelSum.toFixed(2) : "";
+const hotel = isSkip("hotel") ? 0 : hotelSum, other = isSkip("other") ? 0 : num($('[data-k="other"]').value);
 const grand = jT + tT + dT + hotel + other;
 const ded = isSkip("deduction") ? 0 : num($('[data-k="advAmt"]').value) + num($('[data-k="othersDed"]').value);
 const net = grand - ded;
@@ -618,7 +631,7 @@ const rows = k => (forSheet && skip.includes(k)) ? [] : filledRows(k);
 return {
 billId: f.billId,
 fields: f, skip,
-journey: rows("journey"), taxi: rows("taxi"), da: rows("da"),
+journey: rows("journey"), taxi: rows("taxi"), da: rows("da"), hotels: (forSheet && skip.includes("hotel")) ? [] : filledRows("hotels").filter(r => r.invoice || num(r.amount)).map((r, i) => ({ sno: String(i + 1), invoice: r.invoice, amount: r.amount })),
 totals: { ...t, grandWords: inWords(t.grandTotal), netWords: inWords(Math.abs(t.net)) },
 savedAt: new Date().toISOString()
 };
@@ -629,6 +642,8 @@ $$("[data-k]").forEach(i => i.value = (data && data.fields && data.fields[i.data
 const sk = (data && data.skip) || [];
 $$("[data-skip]").forEach(c => c.checked = sk.includes(c.dataset.skip));
 applySkip();
+// bills saved before hotel invoices existed: keep their single hotel amount as one invoice row
+if (data && data.fields && num(data.fields.hotel) && !(data.hotels || []).length) data = { ...data, hotels: [{ invoice: "", amount: data.fields.hotel }] };
 for (const k of Object.keys(ROWDEF)){
 const rows = (data && data[k]) || [];
 rows.forEach(r => addRow(k, r));
